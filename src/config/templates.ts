@@ -12,7 +12,7 @@ export interface TableTemplate {
 }
 
 export const TABLE_TEMPLATES: TableTemplate[] = [
-  { id: "v85", label: "V85", columns: 8, rows: 15, columnPrefix: "V85" },
+  { id: "v75", label: "V75", columns: 7, rows: 15, columnPrefix: "V75" },
   { id: "v86", label: "V86", columns: 8, rows: 15, columnPrefix: "V86" },
   { id: "gs75", label: "GS75", columns: 7, rows: 15, columnPrefix: "GS75" },
   { id: "v64", label: "V64", columns: 6, rows: 15, columnPrefix: "V64" },

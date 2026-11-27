@@ -110,7 +110,7 @@ export function RankImportDialog({
               >
                 gratistravtips.se
               </a>{" "}
-              och välj spelet du vill importera färgerna från (t.ex. V85).
+              och välj spelet du vill importera färgerna från (t.ex. V75).
             </li>
             <li>
               Högerklicka på en häst i startlistan och välj{" "}

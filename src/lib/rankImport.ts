@@ -23,7 +23,7 @@ export interface ImportedStart {
 }
 
 export interface ImportedRace {
-  // 1-based race number within the card ("V85-3" → 3).
+  // 1-based race number within the card ("V75-3" → 3).
   raceNumber: number;
   label: string;
   starts: ImportedStart[];
@@ -62,7 +62,7 @@ export function parseRankHtml(html: string): ImportedRace[] {
   panes.forEach((pane, i) => {
     const starts = parseStarts(pane);
     if (starts.length === 0) return;
-    // The heading reads e.g. "V85-3"; fall back to the pane's position.
+    // The heading reads e.g. "V75-3"; fall back to the pane's position.
     const label =
       pane.querySelector(".text-size-17")?.textContent?.trim() ?? "";
     const n = Number.parseInt(/(\d+)\s*$/.exec(label)?.[1] ?? "", 10);
