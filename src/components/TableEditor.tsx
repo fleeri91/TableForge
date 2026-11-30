@@ -94,11 +94,22 @@ function withTopPick(
   return next;
 }
 
+interface CellRef {
+  rowId: string;
+  colId: string;
+}
+
 interface ContextMenuState {
   // The triggering cell — the desktop menu opens beside it.
   anchor: HTMLElement;
-  rowId: string;
-  colId: string;
+  // The cells the menu edits: just the clicked one, or a Ctrl+click
+  // selection of several.
+  cells: CellRef[];
+}
+
+// The value every item shares, or undefined when they differ.
+function common<T>(values: T[]): T | undefined {
+  return values.every((v) => v === values[0]) ? values[0] : undefined;
 }
 
 interface MenuItem {
@@ -108,15 +119,18 @@ interface MenuItem {
   disabled?: boolean;
   divider?: boolean;
   colorPicker?: {
-    active: string | null;
+    // undefined: several cells with different colors, so none is shown
+    // as picked.
+    active: string | null | undefined;
     onSelect: (color: string | null) => void;
   };
   emojiPicker?: {
     active: string[];
     onToggle: (emoji: string) => void;
-    // The emojis in this cell marked as their column's top pick.
-    topPicks: string[];
-    onToggleTopPick: (emoji: string) => void;
+    // The emojis in this cell marked as their column's top pick. Left out
+    // when editing several cells at once.
+    topPicks?: string[];
+    onToggleTopPick?: (emoji: string) => void;
   };
   handicapPicker?: {
     active: Handicap | null;
@@ -363,6 +377,19 @@ export function TableEditor({
 
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
   const [hoveredRowId, setHoveredRowId] = useState<string | null>(null);
+  // Cells picked with Ctrl/Cmd+click, keyed by cellKey.
+  const [selection, setSelection] = useState<Record<string, CellRef>>({});
+  const selectionCount = Object.keys(selection).length;
+
+  // Escape drops the selection.
+  useEffect(() => {
+    if (selectionCount === 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelection({});
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [selectionCount]);
 
   // ── Cell accessors ────────────────────────────────────────────────────────
 
@@ -488,6 +515,72 @@ export function TableEditor({
       return { ...prev, [k]: true };
     });
 
+  // ── Bulk cell operations (Ctrl+click selection) ───────────────────────────
+
+  const setCellsColor = (keys: string[], color: string | null) =>
+    setCellColors((prev) => {
+      const next = { ...prev };
+      for (const k of keys) {
+        if (color === null) delete next[k];
+        else next[k] = color;
+      }
+      return next;
+    });
+
+  const setCellsTrend = (keys: string[], trend: Trend | null) =>
+    setCellTrends((prev) => {
+      const next = { ...prev };
+      for (const k of keys) {
+        if (trend === null) delete next[k];
+        else next[k] = trend;
+      }
+      return next;
+    });
+
+  const setCellsFlag = (
+    setter: React.Dispatch<React.SetStateAction<Record<string, boolean>>>,
+    keys: string[],
+    on: boolean,
+  ) =>
+    setter((prev) => {
+      const next = { ...prev };
+      for (const k of keys) {
+        if (on) next[k] = true;
+        else delete next[k];
+      }
+      return next;
+    });
+
+  // Adds the emoji to every cell, or — when they all have it already —
+  // removes it from every cell (clearing any top pick it held).
+  const toggleCellsEmoji = (cells: CellRef[], emoji: string) => {
+    const remove = cells.every((c) => getCellEmojis(c.rowId, c.colId).includes(emoji));
+    if (remove) {
+      setColumnTopPicks((prev) => {
+        let next = prev;
+        for (const c of cells)
+          if (next[c.colId]?.[emoji] === c.rowId)
+            next = withTopPick(next, c.colId, emoji, null);
+        return next;
+      });
+    }
+    setCellEmojis((prev) => {
+      const next = { ...prev };
+      for (const { rowId, colId } of cells) {
+        const k = cellKey(rowId, colId);
+        const current = next[k] ?? [];
+        if (remove) {
+          const left = current.filter((e) => e !== emoji);
+          if (left.length === 0) delete next[k];
+          else next[k] = left;
+        } else if (!current.includes(emoji)) {
+          next[k] = sortEmojis([...current, emoji]);
+        }
+      }
+      return next;
+    });
+  };
+
   // ── Column operations ─────────────────────────────────────────────────────
   // Columns are fixed by the template (one per race) — no add or delete.
 
@@ -542,7 +635,7 @@ export function TableEditor({
     if (index === -1) return;
     const row = rows[index];
     setRows((prev) => prev.filter((r) => r.id !== rowId));
-    if (ctxMenu?.rowId === rowId) setCtxMenu(null);
+    if (ctxMenu?.cells.some((c) => c.rowId === rowId)) setCtxMenu(null);
     toast(`Rad ${index + 1} raderad`, {
       // Longer than the default, so there's time to reach for Undo.
       duration: 8000,
@@ -560,13 +653,60 @@ export function TableEditor({
 
   // ── Context menu ──────────────────────────────────────────────────────────
 
+  // Read through refs so openCtxMenu stays stable for the memoized cells.
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  const ctxMenuRef = useRef(ctxMenu);
+  ctxMenuRef.current = ctxMenu;
+  // The single cell whose menu was open when the pointer went down. The
+  // menu closes itself on that pointerdown, before the click arrives, so
+  // ctxMenu alone can't tell a Ctrl+click which cell was open.
+  const openAtPointerDown = useRef<CellRef | null>(null);
+  const onGridPointerDown = () => {
+    const open = ctxMenuRef.current;
+    openAtPointerDown.current =
+      open && open.cells.length === 1 ? open.cells[0] : null;
+  };
+
+  // Ctrl/Cmd+click toggles a cell in the selection. A plain click on a
+  // selected cell opens one menu for the whole selection; on any other
+  // cell it drops the selection and opens that cell's menu.
   const openCtxMenu = useCallback(
     (e: React.SyntheticEvent<HTMLElement>, rowId: string, colId: string) => {
       e.preventDefault();
-      setCtxMenu({ anchor: e.currentTarget as HTMLElement, rowId, colId });
+      const key = cellKey(rowId, colId);
+      const sel = selectionRef.current;
+      const { ctrlKey, metaKey } = e as unknown as React.MouseEvent;
+      if (ctrlKey || metaKey) {
+        const next = { ...sel };
+        // Click a cell, then Ctrl+click more: the first one joins too.
+        const seed =
+          ctxMenuRef.current?.cells.length === 1
+            ? ctxMenuRef.current.cells[0]
+            : openAtPointerDown.current;
+        if (Object.keys(next).length === 0 && seed)
+          next[cellKey(seed.rowId, seed.colId)] = seed;
+        if (key in next) delete next[key];
+        else next[key] = { rowId, colId };
+        openAtPointerDown.current = null;
+        setSelection(next);
+        setCtxMenu(null);
+        return;
+      }
+      const anchor = e.currentTarget as HTMLElement;
+      if (key in sel && Object.keys(sel).length > 1) {
+        setCtxMenu({ anchor, cells: Object.values(sel) });
+        return;
+      }
+      if (Object.keys(sel).length > 0) setSelection({});
+      setCtxMenu({ anchor, cells: [{ rowId, colId }] });
     },
     [],
   );
+
+  const menuCells = ctxMenu?.cells ?? [];
+  const menuKeys = menuCells.map((c) => cellKey(c.rowId, c.colId));
+  const single = menuCells.length === 1 ? menuCells[0] : null;
 
   // ── Render ────────────────────────────────────────────────────────────────
 
@@ -599,6 +739,7 @@ export function TableEditor({
       <div
         data-scroll-hide
         data-table-grid
+        onPointerDownCapture={onGridPointerDown}
         className="animate-in fade-in zoom-in-[0.98] duration-300 inline-flex flex-col max-w-full overflow-x-auto rounded-xl border border-(--tf-border) border-t-[3px] border-t-(--tf-accent) shadow-lg bg-card print:overflow-visible"
       >
         {/* ── Header Row ── */}
@@ -673,8 +814,9 @@ export function TableEditor({
                 width={col.width}
                 height={row.height}
                 isActive={
-                  ctxMenu?.rowId === row.id && ctxMenu?.colId === col.id
+                  single?.rowId === row.id && single?.colId === col.id
                 }
+                isSelected={cellKey(row.id, col.id) in selection}
                 isDisabled={isCellDisabled(row.id, col.id)}
                 isHovered={hoveredRowId === row.id}
                 color={getCellColor(row.id, col.id)}
@@ -721,7 +863,7 @@ export function TableEditor({
       />
 
       {/* ── Context Menu ── */}
-      {ctxMenu && (
+      {ctxMenu && single && (
         <ContextMenu
           anchor={ctxMenu.anchor}
           accentVars={accentVars}
@@ -729,28 +871,28 @@ export function TableEditor({
           items={[
             {
               colorPicker: {
-                active: getCellColor(ctxMenu.rowId, ctxMenu.colId),
+                active: getCellColor(single.rowId, single.colId),
                 onSelect: (color) =>
-                  setCellColor(ctxMenu.rowId, ctxMenu.colId, color),
+                  setCellColor(single.rowId, single.colId, color),
               },
             },
             {
               emojiPicker: {
-                active: getCellEmojis(ctxMenu.rowId, ctxMenu.colId),
+                active: getCellEmojis(single.rowId, single.colId),
                 onToggle: (emoji) =>
-                  toggleCellEmoji(ctxMenu.rowId, ctxMenu.colId, emoji),
-                topPicks: getCellTopPicks(ctxMenu.rowId, ctxMenu.colId),
+                  toggleCellEmoji(single.rowId, single.colId, emoji),
+                topPicks: getCellTopPicks(single.rowId, single.colId),
                 onToggleTopPick: (emoji) =>
-                  toggleCellTopPick(ctxMenu.rowId, ctxMenu.colId, emoji),
+                  toggleCellTopPick(single.rowId, single.colId, emoji),
               },
             },
             { divider: true },
             {
               toggle: {
                 label: "Struken",
-                checked: isCellDisabled(ctxMenu.rowId, ctxMenu.colId),
+                checked: isCellDisabled(single.rowId, single.colId),
                 onToggle: () =>
-                  toggleCellDisabled(ctxMenu.rowId, ctxMenu.colId),
+                  toggleCellDisabled(single.rowId, single.colId),
                 locksMenu: true,
               },
             },
@@ -758,55 +900,139 @@ export function TableEditor({
             {
               toggle: {
                 label: "Stjärnkusk",
-                checked: isCellElite(ctxMenu.rowId, ctxMenu.colId),
-                onToggle: () => toggleCellElite(ctxMenu.rowId, ctxMenu.colId),
+                checked: isCellElite(single.rowId, single.colId),
+                onToggle: () => toggleCellElite(single.rowId, single.colId),
               },
             },
             {
               toggle: {
                 label: "Stjärntränare",
-                checked: isCellEliteTrainer(ctxMenu.rowId, ctxMenu.colId),
+                checked: isCellEliteTrainer(single.rowId, single.colId),
                 onToggle: () =>
-                  toggleCellEliteTrainer(ctxMenu.rowId, ctxMenu.colId),
+                  toggleCellEliteTrainer(single.rowId, single.colId),
               },
             },
             { divider: true },
             // The handicap badge sits below the cell, so the last row has
             // no room for one.
-            ...(rows[rows.length - 1]?.id === ctxMenu.rowId
+            ...(rows[rows.length - 1]?.id === single.rowId
               ? []
               : [
                   {
                     handicapPicker: {
-                      active: getCellHandicap(ctxMenu.rowId, ctxMenu.colId),
+                      active: getCellHandicap(single.rowId, single.colId),
                       onSet: (meters: number, position: HandicapPosition) =>
                         setCellHandicap(
-                          ctxMenu.rowId,
-                          ctxMenu.colId,
+                          single.rowId,
+                          single.colId,
                           meters,
                           position,
                         ),
                       onClear: () =>
-                        clearCellHandicap(ctxMenu.rowId, ctxMenu.colId),
+                        clearCellHandicap(single.rowId, single.colId),
                     },
                   },
                 ]),
             {
               trendPicker: {
-                active: getCellTrend(ctxMenu.rowId, ctxMenu.colId),
+                active: getCellTrend(single.rowId, single.colId),
                 onSelect: (trend) =>
-                  setCellTrend(ctxMenu.rowId, ctxMenu.colId, trend),
+                  setCellTrend(single.rowId, single.colId, trend),
               },
             },
             { divider: true },
             {
               label: "Radera rad",
-              onClick: () => deleteRow(ctxMenu.rowId),
+              onClick: () => deleteRow(single.rowId),
               danger: true,
               disabled: rows.length <= 1,
             },
           ]}
         />
+      )}
+
+      {ctxMenu && menuCells.length > 1 && (
+        <ContextMenu
+          anchor={ctxMenu.anchor}
+          accentVars={accentVars}
+          onClose={() => setCtxMenu(null)}
+          title={`${menuCells.length} celler`}
+          items={[
+            {
+              colorPicker: {
+                active: common(menuCells.map((c) => getCellColor(c.rowId, c.colId))),
+                onSelect: (color) => setCellsColor(menuKeys, color),
+              },
+            },
+            {
+              emojiPicker: {
+                // Only the emojis every selected cell has show as picked.
+                active: CELL_EMOJIS.map((e) => e.value).filter((e) =>
+                  menuCells.every((c) => getCellEmojis(c.rowId, c.colId).includes(e)),
+                ),
+                onToggle: (emoji) => toggleCellsEmoji(menuCells, emoji),
+              },
+            },
+            { divider: true },
+            ...(
+              [
+                ["Struken", isCellDisabled, setCellDisabled, true],
+                ["Stjärnkusk", isCellElite, setCellElite, false],
+                ["Stjärntränare", isCellEliteTrainer, setCellEliteTrainer, false],
+              ] as const
+            ).flatMap(([label, get, setter, locksMenu], i) => {
+              const checked = menuCells.every((c) => get(c.rowId, c.colId));
+              const item: MenuItem = {
+                toggle: {
+                  label,
+                  checked,
+                  onToggle: () => setCellsFlag(setter, menuKeys, !checked),
+                  locksMenu,
+                },
+              };
+              return i === 0 ? [item, { divider: true }] : [item];
+            }),
+            { divider: true },
+            {
+              trendPicker: {
+                active:
+                  common(menuCells.map((c) => getCellTrend(c.rowId, c.colId))) ?? null,
+                onSelect: (trend) => setCellsTrend(menuKeys, trend),
+              },
+            },
+            { divider: true },
+            {
+              label: "Avmarkera",
+              onClick: () => {
+                setSelection({});
+                setCtxMenu(null);
+              },
+            },
+          ]}
+        />
+      )}
+
+      {/* ── Selection hint ── */}
+      {selectionCount > 0 && !ctxMenu && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-full border border-(--tf-border) bg-card px-4 py-2 text-sm shadow-lg print:hidden animate-in fade-in slide-in-from-bottom-2">
+          <span className="font-display font-bold tabular-nums">
+            {selectionCount} {selectionCount === 1 ? "cell" : "celler"}
+          </span>
+          <span className="text-muted-foreground">
+            {selectionCount === 1
+              ? "· Ctrl+klicka fler celler"
+              : "· Klicka på en markerad cell för att redigera"}
+          </span>
+          <button
+            type="button"
+            aria-label="Avmarkera"
+            title="Avmarkera (Esc)"
+            className="-mr-1.5 rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={() => setSelection({})}
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
       )}
     </div>
   );
@@ -820,6 +1046,8 @@ interface TableCellProps {
   width: number;
   height: number;
   isActive: boolean;
+  /** Part of the Ctrl+click selection. */
+  isSelected: boolean;
   isDisabled: boolean;
   isHovered: boolean;
   color: string | null;
@@ -853,6 +1081,7 @@ const TableCell = memo(function TableCell({
   width,
   height,
   isActive,
+  isSelected,
   isDisabled,
   isHovered,
   color,
@@ -900,6 +1129,9 @@ const TableCell = memo(function TableCell({
       onKeyDown={onKeyDown}
       className={[
         "relative shrink-0 border-r border-border/60 print:border-r-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--tf-accent) focus-visible:z-10",
+        isSelected
+          ? "ring-2 ring-inset ring-(--tf-accent) z-10 after:absolute after:inset-0 after:bg-(--tf-accent)/20 after:pointer-events-none"
+          : "",
         isDisabled
           ? "bg-muted-foreground/40"
           : isActive
@@ -1127,11 +1359,14 @@ function ContextMenu({
   accentVars,
   onClose,
   items,
+  title = "Cellalternativ",
 }: {
   anchor: HTMLElement;
   accentVars: React.CSSProperties;
   onClose: () => void;
   items: MenuItem[];
+  /** Heading of the mobile sheet (and of the desktop menu, when not the default). */
+  title?: string;
 }) {
   const isMobile = useIsMobile();
 
@@ -1163,7 +1398,7 @@ function ContextMenu({
             aria-label="Cellfärg"
             spacing={1.5}
             className="flex-wrap"
-            value={[active ?? NO_COLOR]}
+            value={active === undefined ? [] : [active ?? NO_COLOR]}
             onValueChange={([next]) =>
               onSelect(next === undefined || next === NO_COLOR ? null : next)
             }
@@ -1223,7 +1458,7 @@ function ContextMenu({
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-          {active.length > 0 && (
+          {topPicks && onToggleTopPick && active.length > 0 && (
             <>
               <p className="font-display text-xs font-semibold text-muted-foreground uppercase tracking-wider mt-2.5 mb-2">
                 Kolumnens toppval
@@ -1437,7 +1672,7 @@ function ContextMenu({
         >
           <DrawerHeader className="flex-row items-center justify-between border-b border-border px-4 py-2.5">
             <DrawerTitle className="font-display text-base font-bold tracking-tight">
-              Cellalternativ
+              {title}
             </DrawerTitle>
             <DrawerClose
               className="-mr-1.5 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
@@ -1472,6 +1707,11 @@ function ContextMenu({
         className="w-auto min-w-50 overscroll-contain rounded-xl border border-border border-t-[3px] border-t-(--tf-accent) px-0 py-1.5 shadow-2xl"
         style={accentVars}
       >
+        {title !== "Cellalternativ" && (
+          <p className="px-3 pt-1 pb-1 font-display text-sm font-bold tracking-tight">
+            {title}
+          </p>
+        )}
         {content}
       </DropdownMenuContent>
     </DropdownMenu>
