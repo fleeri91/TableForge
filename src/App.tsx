@@ -72,6 +72,29 @@ function loadRegistry(): SavedTable[] {
   } catch { return []; }
 }
 
+// Per-cell marks a table can hold. Any of them means the user has put work
+// into the table.
+const MARK_KEYS = [
+  'cellColors', 'cellEmojis', 'cellDisabled', 'cellHandicaps',
+  'cellTrends', 'cellElite', 'cellEliteTrainer',
+] as const;
+
+// Whether an unsaved table differs from a fresh one of its template: any
+// cell mark, a race set to another distance or start method, or a deleted
+// row.
+function hasWork(snapshot: Record<string, unknown> | null, template: TableTemplate): boolean {
+  if (!snapshot) return false;
+  const marked = MARK_KEYS.some(k => {
+    const v = snapshot[k];
+    return v !== null && typeof v === 'object' && Object.keys(v).length > 0;
+  });
+  if (marked) return true;
+  const cols = snapshot.columns as { distance?: string; startMethod?: string }[] | undefined;
+  if (cols?.some(c => (c.distance ?? 'M') !== 'M' || (c.startMethod ?? 'A') !== 'A')) return true;
+  const rows = snapshot.rows as unknown[] | undefined;
+  return Array.isArray(rows) && rows.length !== template.rows;
+}
+
 function formatRelative(ts: number): string {
   const diff = Date.now() - ts;
   const min = 60_000, hr = 3_600_000, day = 86_400_000;
@@ -95,6 +118,10 @@ export function App() {
   const [saveName, setSaveName] = useState('');
   // Destructive actions wait for confirmation in an AlertDialog.
   const [resetOpen, setResetOpen] = useState(false);
+  // A game type picked in the toolbar while the open table has unsaved work,
+  // waiting for confirmation (switching starts a fresh table).
+  const [pendingTemplate, setPendingTemplate] = useState<TableTemplate | null>(null);
+  const [switchOpen, setSwitchOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   // Kept after the dialog closes so its text doesn't blank mid-animation.
   const [pendingDelete, setPendingDelete] = useState<SavedTable | null>(null);
@@ -169,6 +196,9 @@ export function App() {
       setActiveTemplate(fallback);
       setActiveSlot({ kind: 'draft', templateId: fallback.id });
       setResetCount(c => c + 1);
+      // The open table flushes its working copy as it unmounts, which would
+      // re-create the key removed above; remove it again once that's done.
+      window.setTimeout(() => localStorage.removeItem(draftKeyForSave(entry.id)), 0);
     }
     toast.success(`"${entry.name}" raderad`);
   }
@@ -277,11 +307,18 @@ export function App() {
     return `${template.label} — ${new Date().toLocaleDateString('sv-SE')}`;
   }
 
+  // The live table, serialized. Read from the editor rather than from
+  // localStorage, whose copy is written on a short debounce and can lag the
+  // last edit.
+  function currentRaw(): string | null {
+    return snapshotRef.current ? JSON.stringify(snapshotRef.current) : localStorage.getItem(storageKey);
+  }
+
   // Update the already-loaded save in place — no naming step, since there's
   // nothing to choose: it just writes back to the save that's active.
   function updateCurrentSave() {
     if (!activeSave) return;
-    const raw = localStorage.getItem(storageKey);
+    const raw = currentRaw();
     if (raw) {
       try {
         localStorage.setItem(activeSave.dataKey, raw);
@@ -297,7 +334,7 @@ export function App() {
 
   function confirmSave() {
     const name = saveName.trim() || defaultName();
-    const raw = localStorage.getItem(storageKey);
+    const raw = currentRaw();
     const id = uid();
     const dataKey = `tableforge:save:${id}`;
     if (raw) {
@@ -338,6 +375,25 @@ export function App() {
     setLoadOpen(false);
     setStarted(true); // also used to jump straight in from the startup screen
     setResetCount(c => c + 1); // force remount even if this save was already active
+  }
+
+  // Whether leaving the open table would lose edits: for a save, anything
+  // changed since it was last saved; otherwise any work at all.
+  function hasUnsavedWork() {
+    const snap = snapshotRef.current;
+    if (activeSave) {
+      try { return JSON.stringify(snap) !== localStorage.getItem(activeSave.dataKey); }
+      catch { return true; }
+    }
+    return hasWork(snap, template);
+  }
+
+  function switchTemplate(t: TableTemplate) {
+    clearShareHash();
+    clearTemplateDraft(t.id);
+    setActiveTemplate(t);
+    setActiveSlot({ kind: 'draft', templateId: t.id });
+    setResetCount(c => c + 1);
   }
 
   function resetTable() {
@@ -392,11 +448,12 @@ export function App() {
                 onValueChange={v => {
                   const t = TABLE_TEMPLATES.find(t => t.id === v);
                   if (!t) return;
-                  clearShareHash();
-                  clearTemplateDraft(t.id);
-                  setActiveTemplate(t);
-                  setActiveSlot({ kind: 'draft', templateId: t.id });
-                  setResetCount(c => c + 1);
+                  if (hasUnsavedWork()) {
+                    setPendingTemplate(t);
+                    setSwitchOpen(true);
+                  } else {
+                    switchTemplate(t);
+                  }
                 }}
               >
                 <SelectTrigger size="sm" className="data-[size=sm]:h-9 sm:data-[size=sm]:h-8">
@@ -606,6 +663,7 @@ export function App() {
               accentColor={getGameTypeColor(template.id)}
               accentSoft={getGameTypeColor(template.id, 3)}
               accentBorder={getGameTypeColor(template.id, 7)}
+              accentInk={getGameTypeColor(template.id, 12)}
               importOpen={importOpen}
               onImportOpenChange={setImportOpen}
             />
@@ -630,6 +688,32 @@ export function App() {
                 }}
               >
                 Återställ
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <AlertDialog open={switchOpen} onOpenChange={setSwitchOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Byta till {pendingTemplate?.label}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {activeSave
+                  ? `Ändringarna i "${activeSave.name}" sedan du senast sparade försvinner.`
+                  : 'Tabellen är inte sparad, och allt du har markerat i den försvinner.'}
+                {' '}Spara först om du vill behålla det.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Avbryt</AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                onClick={() => {
+                  if (pendingTemplate) switchTemplate(pendingTemplate);
+                  setSwitchOpen(false);
+                }}
+              >
+                Byt ändå
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

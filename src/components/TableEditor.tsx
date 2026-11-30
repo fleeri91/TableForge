@@ -226,6 +226,7 @@ export function TableEditor({
   accentColor = "var(--gray-9)",
   accentSoft = "var(--gray-3)",
   accentBorder = "var(--gray-7)",
+  accentInk = "var(--gray-12)",
   importOpen = false,
   onImportOpenChange = () => {},
 }: {
@@ -240,6 +241,9 @@ export function TableEditor({
   accentColor?: string;
   accentSoft?: string;
   accentBorder?: string;
+  // High-contrast text on the soft header fill (a step-12 Radix color), so
+  // race names and row numbers read in both light and dark mode.
+  accentInk?: string;
   // The rank import dialog — opened from the app toolbar, but rendered here
   // since it writes into this table's state.
   importOpen?: boolean;
@@ -531,16 +535,34 @@ export function TableEditor({
   const addRow = () =>
     setRows((prev) => (prev.length >= MAX_ROWS ? prev : [...prev, makeRow()]));
 
+  // A deleted row's cell data stays keyed by its id, so undo only has to put
+  // the row itself back where it was.
   const deleteRow = (rowId: string) => {
     if (rows.length <= 1) return;
+    const index = rows.findIndex((r) => r.id === rowId);
+    if (index === -1) return;
+    const row = rows[index];
     setRows((prev) => prev.filter((r) => r.id !== rowId));
     if (ctxMenu?.rowId === rowId) setCtxMenu(null);
+    toast(`Rad ${index + 1} raderad`, {
+      // Longer than the default, so there's time to reach for Undo.
+      duration: 8000,
+      action: {
+        label: "Ångra",
+        onClick: () =>
+          setRows((prev) =>
+            prev.some((r) => r.id === row.id) || prev.length >= MAX_ROWS
+              ? prev
+              : [...prev.slice(0, index), row, ...prev.slice(index)],
+          ),
+      },
+    });
   };
 
   // ── Context menu ──────────────────────────────────────────────────────────
 
   const openCtxMenu = useCallback(
-    (e: React.MouseEvent, rowId: string, colId: string) => {
+    (e: React.SyntheticEvent<HTMLElement>, rowId: string, colId: string) => {
       e.preventDefault();
       setCtxMenu({ anchor: e.currentTarget as HTMLElement, rowId, colId });
     },
@@ -555,6 +577,7 @@ export function TableEditor({
     "--tf-accent": accentColor,
     "--tf-soft": accentSoft,
     "--tf-border": accentBorder,
+    "--tf-ink": accentInk,
   } as React.CSSProperties;
 
   return (
@@ -576,6 +599,7 @@ export function TableEditor({
           column desyncs from scroll right around there. */}
       <div
         data-scroll-hide
+        data-table-grid
         className="animate-in fade-in zoom-in-[0.98] duration-300 inline-flex flex-col max-w-full overflow-x-auto rounded-xl border border-(--tf-border) border-t-[3px] border-t-(--tf-accent) shadow-lg bg-card print:overflow-visible"
       >
         {/* ── Header Row ── */}
@@ -594,7 +618,7 @@ export function TableEditor({
               className="relative shrink-0 bg-(--tf-soft) border-r border-(--tf-border) print:border-r-0 group"
               style={{ width: col.width, height: 38 }}
             >
-              <div className="flex items-center h-full px-2 font-display text-sm font-bold tracking-tight text-white select-none">
+              <div className="flex items-center h-full px-2 font-display text-sm font-bold tracking-tight text-(--tf-ink) select-none">
                 <span className="min-w-0 truncate">
                   {col.name || colLabel(ci)}
                 </span>
@@ -686,13 +710,16 @@ export function TableEditor({
               {/* Row number — sticky so it stays visible while horizontally
                   scrolling a wide table on mobile. */}
               <div
-                className={[
-                  "sticky left-0 z-20 shrink-0 flex items-center justify-center border-r border-(--tf-border) print:static print:border-r-0 font-display text-xs font-bold tabular-nums text-white select-none cursor-default transition-colors",
-                  hoveredRowId === row.id
-                    ? "bg-(--tf-accent)/15"
-                    : "bg-(--tf-soft)",
-                ].join(" ")}
-                style={{ width: ROW_NUM_W }}
+                // Sticky, so its fill must stay opaque — a translucent hover
+                // tint would let cells scrolling underneath show through.
+                className="sticky left-0 z-20 shrink-0 flex items-center justify-center border-r border-(--tf-border) print:static print:border-r-0 font-display text-xs font-bold tabular-nums text-(--tf-ink) bg-(--tf-soft) select-none cursor-default transition-colors"
+                style={{
+                  width: ROW_NUM_W,
+                  backgroundColor:
+                    hoveredRowId === row.id
+                      ? "color-mix(in oklab, var(--tf-accent) 15%, var(--tf-soft))"
+                      : undefined,
+                }}
                 onContextMenu={(e) =>
                   openCtxMenu(e, row.id, columns[0]?.id ?? "")
                 }
@@ -701,11 +728,14 @@ export function TableEditor({
               </div>
 
               {/* Cells */}
-              {columns.map((col) => (
+              {columns.map((col, ci) => (
                 <TableCell
                   key={col.id}
                   rowId={row.id}
                   colId={col.id}
+                  label={`${col.name || colLabel(ci)}, nr ${ri + 1}`}
+                  rowIndex={ri}
+                  colIndex={ci}
                   width={col.width}
                   height={row.height}
                   isActive={
@@ -901,7 +931,16 @@ interface TableCellProps {
   trend: Trend | null;
   isElite: boolean;
   isEliteTrainer: boolean;
-  onOpenMenu: (e: React.MouseEvent, rowId: string, colId: string) => void;
+  /** "Race, start number" — the cell's name for screen readers. */
+  label: string;
+  /** Row and column index, for arrow-key moves between cells. */
+  rowIndex: number;
+  colIndex: number;
+  onOpenMenu: (
+    e: React.SyntheticEvent<HTMLElement>,
+    rowId: string,
+    colId: string,
+  ) => void;
 }
 
 // Memoized so that a change unrelated to this specific cell doesn't force
@@ -925,12 +964,44 @@ const TableCell = memo(function TableCell({
   trend,
   isElite,
   isEliteTrainer,
+  label,
+  rowIndex,
+  colIndex,
   onOpenMenu,
 }: TableCellProps) {
+  // Arrow keys move focus to the neighboring cell; Enter or Space opens
+  // this cell's menu, just like a click.
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Enter" || e.key === " ") {
+      onOpenMenu(e, rowId, colId);
+      return;
+    }
+    const step: Record<string, [number, number]> = {
+      ArrowUp: [-1, 0],
+      ArrowDown: [1, 0],
+      ArrowLeft: [0, -1],
+      ArrowRight: [0, 1],
+    };
+    const move = step[e.key];
+    if (!move) return;
+    e.preventDefault();
+    const table = e.currentTarget.closest("[data-table-grid]");
+    table
+      ?.querySelector<HTMLElement>(
+        `[data-cell="${rowIndex + move[0]}:${colIndex + move[1]}"]`,
+      )
+      ?.focus();
+  };
+
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-label={label}
+      data-cell={`${rowIndex}:${colIndex}`}
+      onKeyDown={onKeyDown}
       className={[
-        "relative shrink-0 border-r border-border/60 print:border-r-0 transition-colors cursor-pointer",
+        "relative shrink-0 border-r border-border/60 print:border-r-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--tf-accent) focus-visible:z-10",
         isDisabled
           ? "bg-muted-foreground/40"
           : isActive
