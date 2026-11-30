@@ -656,9 +656,6 @@ export function TableEditor({
                     />
                     <span className="w-5 font-display font-bold">{d}</span>
                     <span className="font-medium">{DISTANCE_INFO[d].name}</span>
-                    <span className="ml-auto pl-3 text-xs font-normal tabular-nums text-muted-foreground">
-                      {DISTANCE_INFO[d].meters}
-                    </span>
                   </span>
                 )}
               />
