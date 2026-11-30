@@ -56,6 +56,15 @@ function uid() { return crypto.randomUUID(); }
 // Reset) never mutates the snapshot until Save/Update is clicked.
 function draftKeyForSave(saveId: string) { return `tableforge:save-draft:${saveId}`; }
 
+// Unsaved working copy for a game type. It survives a page reload, but
+// choosing a game type always starts from a fresh table, so it's cleared then.
+function draftKeyForTemplate(templateId: string) { return `tableforge-${templateId}`; }
+
+function clearTemplateDraft(templateId: string) {
+  try { localStorage.removeItem(draftKeyForTemplate(templateId)); }
+  catch { /* storage unavailable */ }
+}
+
 function loadRegistry(): SavedTable[] {
   try {
     const raw = JSON.parse(localStorage.getItem(REGISTRY_KEY) ?? '[]');
@@ -156,8 +165,10 @@ export function App() {
     if (activeSlot.kind === 'save' && activeSlot.saveId === entry.id) {
       const fallback = TABLE_TEMPLATES.find(t => t.id === entry.templateId)
         ?? activeTemplate ?? TABLE_TEMPLATES[0];
+      clearTemplateDraft(fallback.id);
       setActiveTemplate(fallback);
       setActiveSlot({ kind: 'draft', templateId: fallback.id });
+      setResetCount(c => c + 1);
     }
     toast.success(`"${entry.name}" raderad`);
   }
@@ -209,9 +220,11 @@ export function App() {
           shareError={shareError}
           onChoose={t => {
             clearShareHash();
+            clearTemplateDraft(t.id);
             setActiveTemplate(t);
             setActiveSlot({ kind: 'draft', templateId: t.id });
             setStarted(true);
+            setResetCount(c => c + 1);
           }}
           onOpenSave={loadSave}
           onDeleteSave={askDeleteSave}
@@ -228,7 +241,7 @@ export function App() {
   const activeSave = activeSlot.kind === 'save'
     ? savedTables.find(s => s.id === activeSlot.saveId) ?? null
     : null;
-  const draftKey = `tableforge-${template.id}`;
+  const draftKey = draftKeyForTemplate(template.id);
   const storageKey = activeSave
     ? draftKeyForSave(activeSave.id)
     : activeSlot.kind === 'shared' ? SHARED_KEY : draftKey;
@@ -380,8 +393,10 @@ export function App() {
                   const t = TABLE_TEMPLATES.find(t => t.id === v);
                   if (!t) return;
                   clearShareHash();
+                  clearTemplateDraft(t.id);
                   setActiveTemplate(t);
                   setActiveSlot({ kind: 'draft', templateId: t.id });
+                  setResetCount(c => c + 1);
                 }}
               >
                 <SelectTrigger size="sm" className="data-[size=sm]:h-9 sm:data-[size=sm]:h-8">
