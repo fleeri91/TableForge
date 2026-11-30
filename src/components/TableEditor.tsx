@@ -1247,7 +1247,7 @@ const TableCell = memo(function TableCell({
               : "bottom-0 translate-y-1/2",
           ].join(" ")}
         >
-          <span className="rounded-full bg-(--tf-accent) text-white font-display text-[9px] font-bold tabular-nums leading-none px-1.5 py-0.5 shadow-sm whitespace-nowrap">
+          <span className="w-full text-center bg-(--tf-accent) text-white font-display text-[9px] font-bold tabular-nums leading-none px-1.5 py-0.5 shadow-sm whitespace-nowrap">
             +{handicap.meters}m
           </span>
         </div>
