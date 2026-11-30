@@ -8,14 +8,11 @@ import { DistanceMeter } from "./DistanceMeter";
 import {
   DISTANCES,
   DISTANCE_INFO,
-  describeDistance,
   type Distance,
 } from "../config/distances";
 import { START_METHOD_INFO, type StartMethod } from "../config/startMethods";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { badgeVariants } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
 import {
   DropdownMenu,
@@ -202,6 +199,8 @@ function sortEmojis(emojis: string[]): string[] {
 }
 
 const ROW_NUM_W = 44;
+// Tall enough for a race header's two lines: name, then conditions.
+const HEADER_H = 46;
 const MAX_ROWS = 15;
 const PERSIST_DEBOUNCE_MS = 400;
 
@@ -603,190 +602,93 @@ export function TableEditor({
         className="animate-in fade-in zoom-in-[0.98] duration-300 inline-flex flex-col max-w-full overflow-x-auto rounded-xl border border-(--tf-border) border-t-[3px] border-t-(--tf-accent) shadow-lg bg-card print:overflow-visible"
       >
         {/* ── Header Row ── */}
-        <div className="flex w-max border-b border-(--tf-border) print:border-b-0">
+        <div className="flex w-max border-b-2 border-(--tf-border) print:border-b-0">
           {/* Corner cell — sticky so it (and the row numbers below it) stay
               visible while horizontally scrolling a wide table on mobile. */}
           <div
             className="sticky left-0 z-20 shrink-0 bg-(--tf-soft) border-r border-(--tf-border) print:static print:border-r-0"
-            style={{ width: ROW_NUM_W, height: 38 }}
+            style={{ width: ROW_NUM_W, height: HEADER_H }}
           />
 
-          {/* Column headers */}
+          {/* Column headers — each one shows its race's distance and start
+              method under the name, and opens a menu to change them. */}
           {columns.map((col, ci) => (
             <div
               key={col.id}
-              className="relative shrink-0 bg-(--tf-soft) border-r border-(--tf-border) print:border-r-0 group"
-              style={{ width: col.width, height: 38 }}
+              className="relative shrink-0 bg-(--tf-soft) border-r border-(--tf-border) print:border-r-0"
+              style={{ width: col.width, height: HEADER_H }}
             >
-              <div className="flex items-center h-full px-2 font-display text-sm font-bold tracking-tight text-(--tf-ink) select-none">
-                <span className="min-w-0 truncate">
-                  {col.name || colLabel(ci)}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* ── Distance row ──
-            Spells out each race's distance in words under its header, with
-            a bar meter that fills S → ST. The whole cell is the picker, so
-            it's both the label and the control. */}
-        <div className="flex w-max border-b border-(--tf-border) print:border-b-0">
-          <div
-            className="sticky left-0 z-20 shrink-0 bg-(--tf-soft) border-r border-(--tf-border) print:static print:border-r-0"
-            style={{ width: ROW_NUM_W, height: DISTANCE_ROW_H }}
-          />
-          {columns.map((col) => (
-            <div
-              key={col.id}
-              className="shrink-0 border-r border-(--tf-border) print:border-r-0"
-              style={{ width: col.width, height: DISTANCE_ROW_H }}
-            >
-              <HeaderValuePicker
-                label="Distans"
-                value={col.distance}
-                options={DISTANCES}
-                onSelect={(d) => setColumnDistance(col.id, d)}
-                describe={describeDistance}
-                triggerClassName="flex size-full items-center gap-2 px-2 cursor-pointer select-none text-(--tf-accent) bg-(--tf-accent)/8 transition-colors hover:bg-(--tf-accent)/16 data-popup-open:bg-(--tf-accent)/16 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--tf-accent)"
-                renderValue={(d) => (
-                  <>
-                    <DistanceMeter distance={d} className="h-2.5 shrink-0" />
-                    <span className="min-w-0 truncate font-display text-[11px] font-bold uppercase tracking-wider text-foreground">
-                      {DISTANCE_INFO[d].name}
-                    </span>
-                    <ChevronDown className="ml-auto size-3 shrink-0 text-muted-foreground print:hidden" />
-                  </>
-                )}
-                renderOption={(d) => (
-                  <span className="flex w-full items-center gap-2.5">
-                    <DistanceMeter
-                      distance={d}
-                      className="h-3 text-(--tf-accent)"
-                    />
-                    <span className="w-5 font-display font-bold">{d}</span>
-                    <span className="font-medium">{DISTANCE_INFO[d].name}</span>
-                  </span>
-                )}
-              />
-            </div>
-          ))}
-        </div>
-
-        {/* ── Start method row ──
-            A two-way switch per race: both options are always visible, the
-            current one is filled, and one click picks the other. */}
-        <div className="flex w-max border-b-2 border-(--tf-border) print:border-b-0">
-          <div
-            className="sticky left-0 z-20 shrink-0 bg-(--tf-soft) border-r border-(--tf-border) print:static print:border-r-0"
-            style={{ width: ROW_NUM_W, height: START_ROW_H }}
-          />
-          {columns.map((col) => (
-            <div
-              key={col.id}
-              className="shrink-0 border-r border-(--tf-border) print:border-r-0 bg-(--tf-accent)/8"
-              style={{ width: col.width, height: START_ROW_H }}
-            >
-              <StartMethodSwitch
-                value={col.startMethod}
+              <RaceHeader
+                name={col.name || colLabel(ci)}
+                distance={col.distance}
+                startMethod={col.startMethod}
                 // Auto start can't have handicaps — remove them first.
                 autoLocked={columnHasHandicap(col.id)}
-                onSelect={(m) => setColumnStartMethod(col.id, m)}
+                accentVars={accentVars}
+                onDistance={(d) => setColumnDistance(col.id, d)}
+                onStartMethod={(m) => setColumnStartMethod(col.id, m)}
               />
             </div>
           ))}
         </div>
 
         {/* ── Data rows ── */}
-        <div className="relative">
-          {rows.map((row, ri) => (
+        {rows.map((row, ri) => (
+          <div
+            key={row.id}
+            className="flex w-max border-b border-border/60 print:border-b-0 group/row"
+            style={{ height: row.height }}
+            onMouseEnter={() => setHoveredRowId(row.id)}
+            onMouseLeave={() => setHoveredRowId(null)}
+          >
+            {/* Row number — sticky so it stays visible while horizontally
+                scrolling a wide table on mobile. */}
             <div
-              key={row.id}
-              className="flex w-max border-b border-border/60 print:border-b-0 group/row"
-              style={{ height: row.height }}
-              onMouseEnter={() => setHoveredRowId(row.id)}
-              onMouseLeave={() => setHoveredRowId(null)}
-            >
-              {/* Row number — sticky so it stays visible while horizontally
-                  scrolling a wide table on mobile. */}
-              <div
-                // Sticky, so its fill must stay opaque — a translucent hover
-                // tint would let cells scrolling underneath show through.
-                className="sticky left-0 z-20 shrink-0 flex items-center justify-center border-r border-(--tf-border) print:static print:border-r-0 font-display text-xs font-bold tabular-nums text-(--tf-ink) bg-(--tf-soft) select-none cursor-default transition-colors"
-                style={{
-                  width: ROW_NUM_W,
-                  backgroundColor:
-                    hoveredRowId === row.id
-                      ? "color-mix(in oklab, var(--tf-accent) 15%, var(--tf-soft))"
-                      : undefined,
-                }}
-                onContextMenu={(e) =>
-                  openCtxMenu(e, row.id, columns[0]?.id ?? "")
-                }
-              >
-                {ri + 1}
-              </div>
-
-              {/* Cells */}
-              {columns.map((col, ci) => (
-                <TableCell
-                  key={col.id}
-                  rowId={row.id}
-                  colId={col.id}
-                  label={`${col.name || colLabel(ci)}, nr ${ri + 1}`}
-                  rowIndex={ri}
-                  colIndex={ci}
-                  width={col.width}
-                  height={row.height}
-                  isActive={
-                    ctxMenu?.rowId === row.id && ctxMenu?.colId === col.id
-                  }
-                  isDisabled={isCellDisabled(row.id, col.id)}
-                  isHovered={hoveredRowId === row.id}
-                  color={getCellColor(row.id, col.id)}
-                  emojis={getCellEmojis(row.id, col.id)}
-                  topPicks={getCellTopPicks(row.id, col.id)}
-                  handicap={getCellHandicap(row.id, col.id)}
-                  trend={getCellTrend(row.id, col.id)}
-                  isElite={isCellElite(row.id, col.id)}
-                  isEliteTrainer={isCellEliteTrainer(row.id, col.id)}
-                  onOpenMenu={openCtxMenu}
-                />
-              ))}
-            </div>
-          ))}
-
-          {/* Race watermark — distance and start method ("MEDEL" /
-              "AUTOSTART") written faintly down each column, so the race's
-              conditions read anywhere without looking up at the header.
-              Vertical text rotated 180° reads bottom-to-top, and its first
-              line lands on the left, so it reads "Medel Autostart". Sits above the cells
-              but ignores the pointer; z-10 keeps it under the sticky row
-              numbers (z-20) when scrolling sideways. */}
-          {columns.map((col, ci) => (
-            <div
-              key={col.id}
-              aria-hidden
-              className="pointer-events-none absolute inset-y-0 z-10 flex items-center justify-center overflow-hidden"
+              // Sticky, so its fill must stay opaque — a translucent hover
+              // tint would let cells scrolling underneath show through.
+              className="sticky left-0 z-20 shrink-0 flex items-center justify-center border-r border-(--tf-border) print:static print:border-r-0 font-display text-xs font-bold tabular-nums text-(--tf-ink) bg-(--tf-soft) select-none cursor-default transition-colors"
               style={{
-                left:
-                  ROW_NUM_W +
-                  columns.slice(0, ci).reduce((sum, c) => sum + c.width, 0),
-                width: col.width,
+                width: ROW_NUM_W,
+                backgroundColor:
+                  hoveredRowId === row.id
+                    ? "color-mix(in oklab, var(--tf-accent) 15%, var(--tf-soft))"
+                    : undefined,
               }}
+              onContextMenu={(e) =>
+                openCtxMenu(e, row.id, columns[0]?.id ?? "")
+              }
             >
-              <span
-                key={`${col.distance}-${col.startMethod}`}
-                className="animate-in fade-in duration-500 font-display font-black uppercase leading-[1.15] tracking-[0.25em] text-center whitespace-nowrap text-foreground/[0.04] [writing-mode:vertical-rl] rotate-180"
-                style={{ fontSize: Math.min(col.width * 0.3, 44) }}
-              >
-                {DISTANCE_INFO[col.distance].name}
-                <br />
-                {START_METHOD_INFO[col.startMethod].full}
-              </span>
+              {ri + 1}
             </div>
-          ))}
-        </div>
+
+            {/* Cells */}
+            {columns.map((col, ci) => (
+              <TableCell
+                key={col.id}
+                rowId={row.id}
+                colId={col.id}
+                label={`${col.name || colLabel(ci)}, nr ${ri + 1}`}
+                rowIndex={ri}
+                colIndex={ci}
+                width={col.width}
+                height={row.height}
+                isActive={
+                  ctxMenu?.rowId === row.id && ctxMenu?.colId === col.id
+                }
+                isDisabled={isCellDisabled(row.id, col.id)}
+                isHovered={hoveredRowId === row.id}
+                color={getCellColor(row.id, col.id)}
+                emojis={getCellEmojis(row.id, col.id)}
+                topPicks={getCellTopPicks(row.id, col.id)}
+                handicap={getCellHandicap(row.id, col.id)}
+                trend={getCellTrend(row.id, col.id)}
+                isElite={isCellElite(row.id, col.id)}
+                isEliteTrainer={isCellEliteTrainer(row.id, col.id)}
+                onOpenMenu={openCtxMenu}
+              />
+            ))}
+          </div>
+        ))}
 
         {/* ── Add row ── */}
         {/* Only shown once a row has been deleted, to restore capacity back up to MAX_ROWS. */}
@@ -911,10 +813,6 @@ export function TableEditor({
 }
 
 // ── Sub-components ─────────────────────────────────────────────────────────
-
-// Heights of the distance and start-method rows under the column headers.
-const DISTANCE_ROW_H = 26;
-const START_ROW_H = 26;
 
 interface TableCellProps {
   rowId: string;
@@ -1103,144 +1001,119 @@ const TableCell = memo(function TableCell({
   );
 });
 
-// A column header badge that opens a short list of its possible values,
-// with the current one checked.
-// Segmented auto/volt switch. Both options are always on screen, so there's
-// nothing to guess: the filled one is the current start, the other is one
-// click away. Icons (start car / volte turn) and words replace the A/V codes.
-// When the race has handicaps, Auto stays visible but dimmed, and clicking it
-// explains why instead of switching.
+// The start methods in menu order, with their icons (start car / volte).
 const START_OPTIONS: { value: StartMethod; Icon: typeof CarFront }[] = [
   { value: "A", Icon: CarFront },
   { value: "V", Icon: RotateCcw },
 ];
 
-function StartMethodSwitch({
-  value,
+// A race's column header. It names the race and, on a second line, its
+// conditions ("▂▄▆█ Medel · Auto"), so they're readable at a glance. The
+// whole header is a button that opens one menu with both settings; it stays
+// open after a pick, so distance and start method can be set in one go.
+// When the race has handicaps, Auto is disabled with a note saying why.
+function RaceHeader({
+  name,
+  distance,
+  startMethod,
   autoLocked,
-  onSelect,
+  accentVars,
+  onDistance,
+  onStartMethod,
 }: {
-  value: StartMethod;
+  name: string;
+  distance: Distance;
+  startMethod: StartMethod;
   autoLocked: boolean;
-  onSelect: (value: StartMethod) => void;
+  accentVars: React.CSSProperties;
+  onDistance: (d: Distance) => void;
+  onStartMethod: (m: StartMethod) => void;
 }) {
-  return (
-    <div
-      role="radiogroup"
-      aria-label="Startmetod"
-      className="flex size-full gap-[3px] p-[3px] select-none"
-    >
-      {START_OPTIONS.map(({ value: v, Icon }) => {
-        const info = START_METHOD_INFO[v];
-        const selected = v === value;
-        const locked = v === "A" && autoLocked && !selected;
-        return (
-          <button
-            key={v}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            aria-disabled={locked || undefined}
-            title={
-              locked
-                ? "Ta bort tilläggen för att välja autostart"
-                : info.full
-            }
-            onClick={() => {
-              if (selected) return;
-              if (locked) {
-                toast.info("Ta bort tilläggen för att välja autostart", {
-                  description: "Lopp med tillägg är alltid voltstart.",
-                });
-                return;
-              }
-              onSelect(v);
-            }}
-            className={cn(
-              "flex min-w-0 flex-1 items-center justify-center gap-1 rounded-[4px] font-display text-[10px] font-bold uppercase tracking-wider transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--tf-accent)",
-              selected
-                ? "bg-(--tf-accent) text-white shadow-[inset_0_-2px_0_rgba(0,0,0,0.18)] cursor-default"
-                : "text-muted-foreground cursor-pointer hover:bg-(--tf-accent)/15 hover:text-foreground",
-              locked && "opacity-40 hover:bg-transparent hover:text-muted-foreground",
-            )}
-          >
-            <Icon className="size-3 shrink-0" strokeWidth={2.5} />
-            <span className="truncate">{info.name}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function HeaderValuePicker<T extends string>({
-  label,
-  value,
-  options,
-  onSelect,
-  disabledOptions,
-  disabledHint,
-  describe,
-  renderValue,
-  renderOption,
-  triggerClassName,
-}: {
-  label: string;
-  value: T;
-  options: readonly T[];
-  onSelect: (value: T) => void;
-  disabledOptions?: readonly T[];
-  disabledHint?: string;
-  /** Human-readable name for a value, used in the tooltip and aria-label. */
-  describe?: (value: T) => string;
-  /** Custom badge content; defaults to the raw value. */
-  renderValue?: (value: T) => React.ReactNode;
-  /** Custom menu row content; defaults to the raw value. */
-  renderOption?: (value: T) => React.ReactNode;
-  /** Replaces the default badge styling of the trigger. */
-  triggerClassName?: string;
-}) {
-  const valueText = describe ? describe(value) : value;
-  const hasDisabled = options.some((o) => disabledOptions?.includes(o));
+  const StartIcon = startMethod === "A" ? CarFront : RotateCcw;
+  const distanceName = DISTANCE_INFO[distance].name;
+  const startName = START_METHOD_INFO[startMethod].full;
+  const autoDisabled = autoLocked && startMethod !== "A";
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`${label}: ${valueText}`}
-        title={`${label}: ${valueText}`}
-        className={
-          triggerClassName ??
-          cn(
-          badgeVariants({ variant: "secondary" }),
-          // Hover darkens the badge and press nudges it down onto its
-          // bottom edge; nothing scales, so the letter stays the same size.
-          "rounded-[5px] size-8 sm:size-7 shrink-0 justify-center cursor-pointer font-display font-bold bg-(--tf-accent) text-white shadow-[inset_0_-2px_0_rgba(0,0,0,0.18)] transition-[filter,box-shadow,translate] duration-150 hover:brightness-90 active:translate-y-px active:shadow-none data-popup-open:brightness-90 data-popup-open:ring-2 data-popup-open:ring-(--tf-accent)/35",
-          )
-        }
+        aria-label={`${name}: ${distanceName}, ${startName.toLowerCase()}. Ändra distans och startmetod`}
+        title={`${distanceName} · ${startName} — klicka för att ändra`}
+        className="group/race flex size-full flex-col justify-center gap-1.5 px-2 text-left cursor-pointer select-none outline-none transition-colors hover:bg-[color-mix(in_oklab,var(--tf-accent)_12%,var(--tf-soft))] data-popup-open:bg-[color-mix(in_oklab,var(--tf-accent)_12%,var(--tf-soft))] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--tf-accent)"
       >
-        {renderValue ? renderValue(value) : value}
+        <span className="flex w-full items-center gap-1">
+          <span className="min-w-0 truncate font-display text-sm font-bold leading-none tracking-tight text-(--tf-ink)">
+            {name}
+          </span>
+          <ChevronDown className="ml-auto size-3.5 shrink-0 text-(--tf-ink) opacity-50 transition-opacity group-hover/race:opacity-100 group-data-popup-open/race:opacity-100 print:hidden" />
+        </span>
+        <span className="flex w-full min-w-0 items-center gap-1.5 text-[11px] font-medium leading-none text-(--tf-ink)/75">
+          <DistanceMeter
+            distance={distance}
+            className="h-2.5 shrink-0 text-(--tf-accent)"
+          />
+          <span className="truncate">{distanceName}</span>
+          <span aria-hidden className="opacity-50">
+            ·
+          </span>
+          <StartIcon className="size-3 shrink-0" strokeWidth={2.5} />
+          <span className="truncate">{START_METHOD_INFO[startMethod].name}</span>
+        </span>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="center" className="w-auto min-w-28">
+      {/* The popup renders in a portal, outside the table's color scope,
+          so it gets the game-color variables passed in. */}
+      <DropdownMenuContent
+        align="start"
+        className="w-auto min-w-48"
+        style={accentVars}
+      >
         <DropdownMenuGroup>
-          <DropdownMenuLabel>{label}</DropdownMenuLabel>
+          <DropdownMenuLabel>Distans</DropdownMenuLabel>
           <DropdownMenuRadioGroup
-            value={value}
-            onValueChange={(v) => onSelect(v as T)}
+            value={distance}
+            onValueChange={(v) => onDistance(v as Distance)}
           >
-            {options.map((o) => (
-              <DropdownMenuRadioItem
-                key={o}
-                value={o}
-                closeOnClick
-                disabled={disabledOptions?.includes(o)}
-                className={renderOption ? undefined : "font-display font-bold"}
-              >
-                {renderOption ? renderOption(o) : o}
+            {DISTANCES.map((d) => (
+              <DropdownMenuRadioItem key={d} value={d}>
+                <span className="flex w-full items-center gap-2.5">
+                  <DistanceMeter
+                    distance={d}
+                    className="h-3 text-(--tf-accent)"
+                  />
+                  <span className="w-5 font-display font-bold">{d}</span>
+                  <span className="font-medium">{DISTANCE_INFO[d].name}</span>
+                </span>
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
-          {hasDisabled && disabledHint && (
-            <p className="max-w-44 px-2 py-1.5 text-xs text-muted-foreground">
-              {disabledHint}
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Startmetod</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={startMethod}
+            onValueChange={(v) => onStartMethod(v as StartMethod)}
+          >
+            {START_OPTIONS.map(({ value, Icon }) => (
+              <DropdownMenuRadioItem
+                key={value}
+                value={value}
+                disabled={value === "A" && autoDisabled}
+              >
+                <span className="flex w-full items-center gap-2.5">
+                  <Icon
+                    className="size-3.5 text-(--tf-accent)"
+                    strokeWidth={2.5}
+                  />
+                  <span className="font-medium">
+                    {START_METHOD_INFO[value].full}
+                  </span>
+                </span>
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          {autoDisabled && (
+            <p className="max-w-48 px-1.5 py-1 text-xs text-muted-foreground">
+              Ta bort tilläggen för att välja autostart.
             </p>
           )}
         </DropdownMenuGroup>
