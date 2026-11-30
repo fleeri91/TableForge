@@ -9,7 +9,6 @@ import {
   DISTANCES,
   DISTANCE_INFO,
   describeDistance,
-  distanceTint,
   type Distance,
 } from "../config/distances";
 import { START_METHOD_INFO, type StartMethod } from "../config/startMethods";
@@ -675,57 +674,89 @@ export function TableEditor({
         </div>
 
         {/* ── Data rows ── */}
-        {rows.map((row, ri) => (
-          <div
-            key={row.id}
-            className="flex w-max border-b border-border/60 print:border-b-0 group/row"
-            style={{ height: row.height }}
-            onMouseEnter={() => setHoveredRowId(row.id)}
-            onMouseLeave={() => setHoveredRowId(null)}
-          >
-            {/* Row number — sticky so it stays visible while horizontally
-                scrolling a wide table on mobile. */}
+        <div className="relative">
+          {rows.map((row, ri) => (
             <div
-              className={[
-                "sticky left-0 z-20 shrink-0 flex items-center justify-center border-r border-(--tf-border) print:static print:border-r-0 font-display text-xs font-bold tabular-nums text-white select-none cursor-default transition-colors",
-                hoveredRowId === row.id
-                  ? "bg-(--tf-accent)/15"
-                  : "bg-(--tf-soft)",
-              ].join(" ")}
-              style={{ width: ROW_NUM_W }}
-              onContextMenu={(e) =>
-                openCtxMenu(e, row.id, columns[0]?.id ?? "")
-              }
+              key={row.id}
+              className="flex w-max border-b border-border/60 print:border-b-0 group/row"
+              style={{ height: row.height }}
+              onMouseEnter={() => setHoveredRowId(row.id)}
+              onMouseLeave={() => setHoveredRowId(null)}
             >
-              {ri + 1}
-            </div>
-
-            {/* Cells */}
-            {columns.map((col) => (
-              <TableCell
-                key={col.id}
-                rowId={row.id}
-                colId={col.id}
-                width={col.width}
-                height={row.height}
-                distanceTint={distanceTint(col.distance)}
-                isActive={
-                  ctxMenu?.rowId === row.id && ctxMenu?.colId === col.id
+              {/* Row number — sticky so it stays visible while horizontally
+                  scrolling a wide table on mobile. */}
+              <div
+                className={[
+                  "sticky left-0 z-20 shrink-0 flex items-center justify-center border-r border-(--tf-border) print:static print:border-r-0 font-display text-xs font-bold tabular-nums text-white select-none cursor-default transition-colors",
+                  hoveredRowId === row.id
+                    ? "bg-(--tf-accent)/15"
+                    : "bg-(--tf-soft)",
+                ].join(" ")}
+                style={{ width: ROW_NUM_W }}
+                onContextMenu={(e) =>
+                  openCtxMenu(e, row.id, columns[0]?.id ?? "")
                 }
-                isDisabled={isCellDisabled(row.id, col.id)}
-                isHovered={hoveredRowId === row.id}
-                color={getCellColor(row.id, col.id)}
-                emojis={getCellEmojis(row.id, col.id)}
-                topPicks={getCellTopPicks(row.id, col.id)}
-                handicap={getCellHandicap(row.id, col.id)}
-                trend={getCellTrend(row.id, col.id)}
-                isElite={isCellElite(row.id, col.id)}
-                isEliteTrainer={isCellEliteTrainer(row.id, col.id)}
-                onOpenMenu={openCtxMenu}
-              />
-            ))}
-          </div>
-        ))}
+              >
+                {ri + 1}
+              </div>
+
+              {/* Cells */}
+              {columns.map((col) => (
+                <TableCell
+                  key={col.id}
+                  rowId={row.id}
+                  colId={col.id}
+                  width={col.width}
+                  height={row.height}
+                  isActive={
+                    ctxMenu?.rowId === row.id && ctxMenu?.colId === col.id
+                  }
+                  isDisabled={isCellDisabled(row.id, col.id)}
+                  isHovered={hoveredRowId === row.id}
+                  color={getCellColor(row.id, col.id)}
+                  emojis={getCellEmojis(row.id, col.id)}
+                  topPicks={getCellTopPicks(row.id, col.id)}
+                  handicap={getCellHandicap(row.id, col.id)}
+                  trend={getCellTrend(row.id, col.id)}
+                  isElite={isCellElite(row.id, col.id)}
+                  isEliteTrainer={isCellEliteTrainer(row.id, col.id)}
+                  onOpenMenu={openCtxMenu}
+                />
+              ))}
+            </div>
+          ))}
+
+          {/* Race watermark — distance and start method ("MEDEL" /
+              "AUTOSTART") written faintly down each column, so the race's
+              conditions read anywhere without looking up at the header.
+              Vertical text rotated 180° reads bottom-to-top, and its first
+              line lands on the left, so it reads "Medel Autostart". Sits above the cells
+              but ignores the pointer; z-10 keeps it under the sticky row
+              numbers (z-20) when scrolling sideways. */}
+          {columns.map((col, ci) => (
+            <div
+              key={col.id}
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 z-10 flex items-center justify-center overflow-hidden"
+              style={{
+                left:
+                  ROW_NUM_W +
+                  columns.slice(0, ci).reduce((sum, c) => sum + c.width, 0),
+                width: col.width,
+              }}
+            >
+              <span
+                key={`${col.distance}-${col.startMethod}`}
+                className="animate-in fade-in duration-500 font-display font-black uppercase leading-[1.15] tracking-[0.25em] text-center whitespace-nowrap text-foreground/[0.04] [writing-mode:vertical-rl] rotate-180"
+                style={{ fontSize: Math.min(col.width * 0.3, 44) }}
+              >
+                {DISTANCE_INFO[col.distance].name}
+                <br />
+                {START_METHOD_INFO[col.startMethod].full}
+              </span>
+            </div>
+          ))}
+        </div>
 
         {/* ── Add row ── */}
         {/* Only shown once a row has been deleted, to restore capacity back up to MAX_ROWS. */}
@@ -851,9 +882,6 @@ export function TableEditor({
 
 // ── Sub-components ─────────────────────────────────────────────────────────
 
-const washColor = (pct: number) =>
-  `color-mix(in oklab, var(--tf-accent) ${pct}%, transparent)`;
-
 // Heights of the distance and start-method rows under the column headers.
 const DISTANCE_ROW_H = 26;
 const START_ROW_H = 26;
@@ -863,8 +891,6 @@ interface TableCellProps {
   colId: string;
   width: number;
   height: number;
-  /** Accent wash strength in percent, from the column's distance. */
-  distanceTint: number;
   isActive: boolean;
   isDisabled: boolean;
   isHovered: boolean;
@@ -889,7 +915,6 @@ const TableCell = memo(function TableCell({
   colId,
   width,
   height,
-  distanceTint,
   isActive,
   isDisabled,
   isHovered,
@@ -918,14 +943,6 @@ const TableCell = memo(function TableCell({
         width,
         height,
         backgroundColor: isDisabled ? undefined : (color ?? undefined),
-        // Longer races get a stronger wash of the game's accent color down
-        // the whole column. Painted as an image so it layers over the hover
-        // tint, and skipped for colored/struck cells so their color stays
-        // true.
-        backgroundImage:
-          !isDisabled && !color && distanceTint > 0
-            ? `linear-gradient(${washColor(distanceTint)}, ${washColor(distanceTint)})`
-            : undefined,
       }}
       onContextMenu={(e) => onOpenMenu(e, rowId, colId)}
       onClick={(e) => onOpenMenu(e, rowId, colId)}

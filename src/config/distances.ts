@@ -23,12 +23,3 @@ export function describeDistance(d: string): string {
   const info = DISTANCE_INFO[d as Distance];
   return info ? `${info.name} · ${info.meters}` : d;
 }
-
-// Strength (in %) of the game-accent wash down a column. Sprint stays clean
-// and each longer class gets visibly heavier. Uses the table's own theme
-// color, so it never competes with the game type or the cell markings.
-const TINT: Record<Distance, number> = { S: 0, M: 6, L: 12, ST: 20 };
-
-export function distanceTint(d: string): number {
-  return TINT[d as Distance] ?? 0;
-}
