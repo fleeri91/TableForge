@@ -3,6 +3,12 @@ import { CELL_COLORS } from "../config/cellColors";
 import { POINTS, rankRaces } from "../lib/ranking";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { DistanceMeter } from "./DistanceMeter";
+import {
+  DISTANCE_INFO,
+  describeDistance,
+  type Distance,
+} from "../config/distances";
 
 // ── Ranking view ───────────────────────────────────────────────────────────
 // One card per race, listing its horses from most to fewest points. Opened
@@ -52,8 +58,17 @@ export function RankingView({
                 {race.name}
               </h2>
               <div className="flex gap-1">
-                <Badge variant="secondary" title="Distans">
-                  {race.distance}
+                <Badge
+                  variant="secondary"
+                  title={`Distans: ${describeDistance(race.distance)}`}
+                  className="gap-1.5"
+                >
+                  <DistanceMeter
+                    distance={race.distance}
+                    className="text-(--tf-accent)"
+                  />
+                  {DISTANCE_INFO[race.distance as Distance]?.name ??
+                    race.distance}
                 </Badge>
                 <Badge variant="secondary" title="Startmetod">
                   {race.startMethod}

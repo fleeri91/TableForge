@@ -1,9 +1,17 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { Plus, Star, TrendingDown, TrendingUp, X } from "lucide-react";
+import { ChevronDown, Plus, Star, TrendingDown, TrendingUp, X } from "lucide-react";
 import { CELL_COLORS, migrateCellColors } from "../config/cellColors";
 import { CELL_EMOJIS } from "../config/cellEmojis";
 import type { TableTemplate } from "../config/templates";
 import { RankImportDialog, type RaceImport } from "./RankImportDialog";
+import { DistanceMeter } from "./DistanceMeter";
+import {
+  DISTANCES,
+  DISTANCE_INFO,
+  describeDistance,
+  distanceTint,
+  type Distance,
+} from "../config/distances";
 import { Button } from "@/components/ui/button";
 import { badgeVariants } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -32,7 +40,6 @@ import { Switch } from "@/components/ui/switch";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
-type Distance = "S" | "M" | "L" | "ST";
 type StartMethod = "A" | "V";
 type HandicapPosition = "above" | "below";
 // Whether a start's form is trending up or down.
@@ -155,7 +162,6 @@ function colLabel(index: number): string {
   );
 }
 
-const DISTANCES: readonly Distance[] = ["S", "M", "L", "ST"];
 const START_METHODS: readonly StartMethod[] = ["A", "V"];
 
 function makeRow(height = 36): Row {
@@ -574,7 +580,7 @@ export function TableEditor({
         className="animate-in fade-in zoom-in-[0.98] duration-300 inline-flex flex-col max-w-full overflow-x-auto rounded-xl border border-(--tf-border) border-t-[3px] border-t-(--tf-accent) shadow-lg bg-card print:overflow-visible"
       >
         {/* ── Header Row ── */}
-        <div className="flex w-max border-b-2 border-(--tf-border) print:border-b-0">
+        <div className="flex w-max border-b border-(--tf-border) print:border-b-0">
           {/* Corner cell — sticky so it (and the row numbers below it) stay
               visible while horizontally scrolling a wide table on mobile. */}
           <div
@@ -595,12 +601,6 @@ export function TableEditor({
                 </span>
                 <div className="flex shrink-0 items-center gap-1">
                   <HeaderValuePicker
-                    label="Distans"
-                    value={col.distance}
-                    options={DISTANCES}
-                    onSelect={(d) => setColumnDistance(col.id, d)}
-                  />
-                  <HeaderValuePicker
                     label="Startmetod"
                     value={col.startMethod}
                     options={START_METHODS}
@@ -611,6 +611,55 @@ export function TableEditor({
                   />
                 </div>
               </div>
+            </div>
+          ))}
+        </div>
+
+        {/* ── Distance row ──
+            Spells out each race's distance in words under its header, with
+            a bar meter that fills S → ST. The whole cell is the picker, so
+            it's both the label and the control. */}
+        <div className="flex w-max border-b-2 border-(--tf-border) print:border-b-0">
+          <div
+            className="sticky left-0 z-20 shrink-0 bg-(--tf-soft) border-r border-(--tf-border) print:static print:border-r-0"
+            style={{ width: ROW_NUM_W, height: DISTANCE_ROW_H }}
+          />
+          {columns.map((col) => (
+            <div
+              key={col.id}
+              className="shrink-0 border-r border-(--tf-border) print:border-r-0"
+              style={{ width: col.width, height: DISTANCE_ROW_H }}
+            >
+              <HeaderValuePicker
+                label="Distans"
+                value={col.distance}
+                options={DISTANCES}
+                onSelect={(d) => setColumnDistance(col.id, d)}
+                describe={describeDistance}
+                triggerClassName="flex size-full items-center gap-2 px-2 cursor-pointer select-none text-(--tf-accent) bg-(--tf-accent)/8 transition-colors hover:bg-(--tf-accent)/16 data-popup-open:bg-(--tf-accent)/16 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--tf-accent)"
+                renderValue={(d) => (
+                  <>
+                    <DistanceMeter distance={d} className="h-2.5 shrink-0" />
+                    <span className="min-w-0 truncate font-display text-[11px] font-bold uppercase tracking-wider text-foreground">
+                      {DISTANCE_INFO[d].name}
+                    </span>
+                    <ChevronDown className="ml-auto size-3 shrink-0 text-muted-foreground print:hidden" />
+                  </>
+                )}
+                renderOption={(d) => (
+                  <span className="flex w-full items-center gap-2.5">
+                    <DistanceMeter
+                      distance={d}
+                      className="h-3 text-(--tf-accent)"
+                    />
+                    <span className="w-5 font-display font-bold">{d}</span>
+                    <span className="font-medium">{DISTANCE_INFO[d].name}</span>
+                    <span className="ml-auto pl-3 text-xs font-normal tabular-nums text-muted-foreground">
+                      {DISTANCE_INFO[d].meters}
+                    </span>
+                  </span>
+                )}
+              />
             </div>
           ))}
         </div>
@@ -649,6 +698,7 @@ export function TableEditor({
                 colId={col.id}
                 width={col.width}
                 height={row.height}
+                distanceTint={distanceTint(col.distance)}
                 isActive={
                   ctxMenu?.rowId === row.id && ctxMenu?.colId === col.id
                 }
@@ -791,11 +841,19 @@ export function TableEditor({
 
 // ── Sub-components ─────────────────────────────────────────────────────────
 
+const washColor = (pct: number) =>
+  `color-mix(in oklab, var(--tf-accent) ${pct}%, transparent)`;
+
+// Height of the distance row under the column headers.
+const DISTANCE_ROW_H = 26;
+
 interface TableCellProps {
   rowId: string;
   colId: string;
   width: number;
   height: number;
+  /** Accent wash strength in percent, from the column's distance. */
+  distanceTint: number;
   isActive: boolean;
   isDisabled: boolean;
   isHovered: boolean;
@@ -820,6 +878,7 @@ const TableCell = memo(function TableCell({
   colId,
   width,
   height,
+  distanceTint,
   isActive,
   isDisabled,
   isHovered,
@@ -848,6 +907,14 @@ const TableCell = memo(function TableCell({
         width,
         height,
         backgroundColor: isDisabled ? undefined : (color ?? undefined),
+        // Longer races get a stronger wash of the game's accent color down
+        // the whole column. Painted as an image so it layers over the hover
+        // tint, and skipped for colored/struck cells so their color stays
+        // true.
+        backgroundImage:
+          !isDisabled && !color && distanceTint > 0
+            ? `linear-gradient(${washColor(distanceTint)}, ${washColor(distanceTint)})`
+            : undefined,
       }}
       onContextMenu={(e) => onOpenMenu(e, rowId, colId)}
       onClick={(e) => onOpenMenu(e, rowId, colId)}
@@ -946,6 +1013,10 @@ function HeaderValuePicker<T extends string>({
   onSelect,
   disabledOptions,
   disabledHint,
+  describe,
+  renderValue,
+  renderOption,
+  triggerClassName,
 }: {
   label: string;
   value: T;
@@ -953,21 +1024,33 @@ function HeaderValuePicker<T extends string>({
   onSelect: (value: T) => void;
   disabledOptions?: readonly T[];
   disabledHint?: string;
+  /** Human-readable name for a value, used in the tooltip and aria-label. */
+  describe?: (value: T) => string;
+  /** Custom badge content; defaults to the raw value. */
+  renderValue?: (value: T) => React.ReactNode;
+  /** Custom menu row content; defaults to the raw value. */
+  renderOption?: (value: T) => React.ReactNode;
+  /** Replaces the default badge styling of the trigger. */
+  triggerClassName?: string;
 }) {
+  const valueText = describe ? describe(value) : value;
   const hasDisabled = options.some((o) => disabledOptions?.includes(o));
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`${label}: ${value}`}
-        title={label}
-        className={cn(
+        aria-label={`${label}: ${valueText}`}
+        title={`${label}: ${valueText}`}
+        className={
+          triggerClassName ??
+          cn(
           badgeVariants({ variant: "secondary" }),
           // Hover darkens the badge and press nudges it down onto its
           // bottom edge; nothing scales, so the letter stays the same size.
           "rounded-[5px] size-8 sm:size-7 shrink-0 justify-center cursor-pointer font-display font-bold bg-(--tf-accent) text-white shadow-[inset_0_-2px_0_rgba(0,0,0,0.18)] transition-[filter,box-shadow,translate] duration-150 hover:brightness-90 active:translate-y-px active:shadow-none data-popup-open:brightness-90 data-popup-open:ring-2 data-popup-open:ring-(--tf-accent)/35",
-        )}
+          )
+        }
       >
-        {value}
+        {renderValue ? renderValue(value) : value}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="center" className="w-auto min-w-28">
         <DropdownMenuGroup>
@@ -982,9 +1065,9 @@ function HeaderValuePicker<T extends string>({
                 value={o}
                 closeOnClick
                 disabled={disabledOptions?.includes(o)}
-                className="font-display font-bold"
+                className={renderOption ? undefined : "font-display font-bold"}
               >
-                {o}
+                {renderOption ? renderOption(o) : o}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
