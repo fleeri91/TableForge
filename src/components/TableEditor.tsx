@@ -595,23 +595,10 @@ export function TableEditor({
               className="relative shrink-0 bg-(--tf-soft) border-r border-(--tf-border) print:border-r-0 group"
               style={{ width: col.width, height: 38 }}
             >
-              <div className="flex items-center justify-between gap-2 h-full px-2 font-display text-sm font-bold tracking-tight text-white select-none">
+              <div className="flex items-center h-full px-2 font-display text-sm font-bold tracking-tight text-white select-none">
                 <span className="min-w-0 truncate">
                   {col.name || colLabel(ci)}
                 </span>
-                <div className="flex shrink-0 items-center gap-1">
-                  <StartMethodToggle
-                    value={col.startMethod}
-                    // Auto start can't have handicaps — remove them first.
-                    locked={col.startMethod === "V" && columnHasHandicap(col.id)}
-                    onToggle={() =>
-                      setColumnStartMethod(
-                        col.id,
-                        col.startMethod === "A" ? "V" : "A",
-                      )
-                    }
-                  />
-                </div>
               </div>
             </div>
           ))}
@@ -621,7 +608,7 @@ export function TableEditor({
             Spells out each race's distance in words under its header, with
             a bar meter that fills S → ST. The whole cell is the picker, so
             it's both the label and the control. */}
-        <div className="flex w-max border-b-2 border-(--tf-border) print:border-b-0">
+        <div className="flex w-max border-b border-(--tf-border) print:border-b-0">
           <div
             className="sticky left-0 z-20 shrink-0 bg-(--tf-soft) border-r border-(--tf-border) print:static print:border-r-0"
             style={{ width: ROW_NUM_W, height: DISTANCE_ROW_H }}
@@ -658,6 +645,30 @@ export function TableEditor({
                     <span className="font-medium">{DISTANCE_INFO[d].name}</span>
                   </span>
                 )}
+              />
+            </div>
+          ))}
+        </div>
+
+        {/* ── Start method row ──
+            A two-way switch per race: both options are always visible, the
+            current one is filled, and one click picks the other. */}
+        <div className="flex w-max border-b-2 border-(--tf-border) print:border-b-0">
+          <div
+            className="sticky left-0 z-20 shrink-0 bg-(--tf-soft) border-r border-(--tf-border) print:static print:border-r-0"
+            style={{ width: ROW_NUM_W, height: START_ROW_H }}
+          />
+          {columns.map((col) => (
+            <div
+              key={col.id}
+              className="shrink-0 border-r border-(--tf-border) print:border-r-0 bg-(--tf-accent)/8"
+              style={{ width: col.width, height: START_ROW_H }}
+            >
+              <StartMethodSwitch
+                value={col.startMethod}
+                // Auto start can't have handicaps — remove them first.
+                autoLocked={columnHasHandicap(col.id)}
+                onSelect={(m) => setColumnStartMethod(col.id, m)}
               />
             </div>
           ))}
@@ -843,8 +854,9 @@ export function TableEditor({
 const washColor = (pct: number) =>
   `color-mix(in oklab, var(--tf-accent) ${pct}%, transparent)`;
 
-// Height of the distance row under the column headers.
+// Heights of the distance and start-method rows under the column headers.
 const DISTANCE_ROW_H = 26;
+const START_ROW_H = 26;
 
 interface TableCellProps {
   rowId: string;
@@ -1005,51 +1017,71 @@ const TableCell = memo(function TableCell({
 
 // A column header badge that opens a short list of its possible values,
 // with the current one checked.
-// Two options don't need a menu: one click flips between auto and volt.
-// The pill names the current method in words with an icon (start car / volte
-// turn) so it reads without knowing the letter codes. When handicaps pin the
-// race to volt, it stays clickable but explains why instead of switching.
-function StartMethodToggle({
+// Segmented auto/volt switch. Both options are always on screen, so there's
+// nothing to guess: the filled one is the current start, the other is one
+// click away. Icons (start car / volte turn) and words replace the A/V codes.
+// When the race has handicaps, Auto stays visible but dimmed, and clicking it
+// explains why instead of switching.
+const START_OPTIONS: { value: StartMethod; Icon: typeof CarFront }[] = [
+  { value: "A", Icon: CarFront },
+  { value: "V", Icon: RotateCcw },
+];
+
+function StartMethodSwitch({
   value,
-  locked,
-  onToggle,
+  autoLocked,
+  onSelect,
 }: {
   value: StartMethod;
-  locked: boolean;
-  onToggle: () => void;
+  autoLocked: boolean;
+  onSelect: (value: StartMethod) => void;
 }) {
-  const info = START_METHOD_INFO[value];
-  const next = START_METHOD_INFO[value === "A" ? "V" : "A"];
-  const Icon = value === "A" ? CarFront : RotateCcw;
   return (
-    <button
-      type="button"
-      aria-label={`Startmetod: ${info.full}. Byt till ${next.full.toLowerCase()}`}
-      title={
-        locked
-          ? `${info.full} — ta bort tilläggen för att välja autostart`
-          : `${info.full} — klicka för ${next.full.toLowerCase()}`
-      }
-      aria-disabled={locked || undefined}
-      onClick={() =>
-        locked
-          ? toast.info("Ta bort tilläggen för att välja autostart", {
-              description: "Lopp med tillägg är alltid voltstart.",
-            })
-          : onToggle()
-      }
-      className={cn(
-        "inline-flex h-8 sm:h-7 shrink-0 items-center gap-1 rounded-[5px] pl-1.5 pr-2 cursor-pointer font-display text-[11px] font-bold uppercase tracking-wider bg-(--tf-accent) text-white shadow-[inset_0_-2px_0_rgba(0,0,0,0.18)] transition-[filter,box-shadow,translate] duration-150 hover:brightness-90 active:translate-y-px active:shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70",
-        locked && "aria-disabled:hover:brightness-100",
-      )}
+    <div
+      role="radiogroup"
+      aria-label="Startmetod"
+      className="flex size-full gap-[3px] p-[3px] select-none"
     >
-      <Icon
-        key={value}
-        className="size-3.5 animate-in fade-in zoom-in-50 spin-in-[-90deg] duration-200"
-        strokeWidth={2.5}
-      />
-      {info.name}
-    </button>
+      {START_OPTIONS.map(({ value: v, Icon }) => {
+        const info = START_METHOD_INFO[v];
+        const selected = v === value;
+        const locked = v === "A" && autoLocked && !selected;
+        return (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            aria-disabled={locked || undefined}
+            title={
+              locked
+                ? "Ta bort tilläggen för att välja autostart"
+                : info.full
+            }
+            onClick={() => {
+              if (selected) return;
+              if (locked) {
+                toast.info("Ta bort tilläggen för att välja autostart", {
+                  description: "Lopp med tillägg är alltid voltstart.",
+                });
+                return;
+              }
+              onSelect(v);
+            }}
+            className={cn(
+              "flex min-w-0 flex-1 items-center justify-center gap-1 rounded-[4px] font-display text-[10px] font-bold uppercase tracking-wider transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--tf-accent)",
+              selected
+                ? "bg-(--tf-accent) text-white shadow-[inset_0_-2px_0_rgba(0,0,0,0.18)] cursor-default"
+                : "text-muted-foreground cursor-pointer hover:bg-(--tf-accent)/15 hover:text-foreground",
+              locked && "opacity-40 hover:bg-transparent hover:text-muted-foreground",
+            )}
+          >
+            <Icon className="size-3 shrink-0" strokeWidth={2.5} />
+            <span className="truncate">{info.name}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
