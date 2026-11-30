@@ -381,14 +381,27 @@ export function TableEditor({
   const [selection, setSelection] = useState<Record<string, CellRef>>({});
   const selectionCount = Object.keys(selection).length;
 
-  // Escape drops the selection.
+  // Escape, or a click anywhere but a cell, the cell menu or the selection
+  // hint, drops the selection.
   useEffect(() => {
     if (selectionCount === 0) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setSelection({});
     };
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (
+        target?.closest("[data-cell], [data-ctx-menu], [data-selection-hint]")
+      )
+        return;
+      setSelection({});
+    };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
   }, [selectionCount]);
 
   // ── Cell accessors ────────────────────────────────────────────────────────
@@ -668,22 +681,28 @@ export function TableEditor({
       open && open.cells.length === 1 ? open.cells[0] : null;
   };
 
-  // Ctrl/Cmd+click toggles a cell in the selection. A plain click on a
-  // selected cell opens one menu for the whole selection; on any other
-  // cell it drops the selection and opens that cell's menu.
+  // Ctrl/Cmd+click toggles a cell in the selection. A selection stays
+  // within one column: any click on a cell in another column drops it and
+  // opens that cell's menu. A plain click on a selected cell opens one menu
+  // for the whole selection; on any other cell it drops the selection and
+  // opens that cell's menu.
   const openCtxMenu = useCallback(
     (e: React.SyntheticEvent<HTMLElement>, rowId: string, colId: string) => {
       e.preventDefault();
       const key = cellKey(rowId, colId);
       const sel = selectionRef.current;
       const { ctrlKey, metaKey } = e as unknown as React.MouseEvent;
-      if (ctrlKey || metaKey) {
+      // Click a cell, then Ctrl+click more: the first one joins too.
+      const seed =
+        ctxMenuRef.current?.cells.length === 1
+          ? ctxMenuRef.current.cells[0]
+          : openAtPointerDown.current;
+      const selCol =
+        Object.values(sel)[0]?.colId ??
+        (ctrlKey || metaKey ? seed?.colId : undefined);
+      const otherColumn = selCol !== undefined && selCol !== colId;
+      if ((ctrlKey || metaKey) && !otherColumn) {
         const next = { ...sel };
-        // Click a cell, then Ctrl+click more: the first one joins too.
-        const seed =
-          ctxMenuRef.current?.cells.length === 1
-            ? ctxMenuRef.current.cells[0]
-            : openAtPointerDown.current;
         if (Object.keys(next).length === 0 && seed)
           next[cellKey(seed.rowId, seed.colId)] = seed;
         if (key in next) delete next[key];
@@ -693,6 +712,7 @@ export function TableEditor({
         setCtxMenu(null);
         return;
       }
+      openAtPointerDown.current = null;
       const anchor = e.currentTarget as HTMLElement;
       if (key in sel && Object.keys(sel).length > 1) {
         setCtxMenu({ anchor, cells: Object.values(sel) });
@@ -1014,7 +1034,10 @@ export function TableEditor({
 
       {/* ── Selection hint ── */}
       {selectionCount > 0 && !ctxMenu && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-full border border-(--tf-border) bg-card px-4 py-2 text-sm shadow-lg print:hidden animate-in fade-in slide-in-from-bottom-2">
+        <div
+          data-selection-hint
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-full border border-(--tf-border) bg-card px-4 py-2 text-sm shadow-lg print:hidden animate-in fade-in slide-in-from-bottom-2"
+        >
           <span className="font-display font-bold tabular-nums">
             {selectionCount} {selectionCount === 1 ? "cell" : "celler"}
           </span>
@@ -1667,6 +1690,7 @@ function ContextMenu({
         }}
       >
         <DrawerContent
+          data-ctx-menu
           className="rounded-t-2xl border-t-[3px] border-t-(--tf-accent) shadow-2xl"
           style={accentVars}
         >
@@ -1700,6 +1724,7 @@ function ContextMenu({
       }}
     >
       <DropdownMenuContent
+        data-ctx-menu
         anchor={anchor}
         side="right"
         align="start"
