@@ -4,6 +4,7 @@ import { POINTS, rankRaces } from "../lib/ranking";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { DistanceMeter } from "./DistanceMeter";
+import { startMethodName } from "../config/startMethods";
 import {
   DISTANCE_INFO,
   describeDistance,
@@ -71,7 +72,7 @@ export function RankingView({
                     race.distance}
                 </Badge>
                 <Badge variant="secondary" title="Startmetod">
-                  {race.startMethod}
+                  {startMethodName(race.startMethod)}
                 </Badge>
               </div>
             </header>

@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, Plus, Star, TrendingDown, TrendingUp, X } from "lucide-react";
+import { CarFront, ChevronDown, Plus, RotateCcw, Star, TrendingDown, TrendingUp, X } from "lucide-react";
 import { CELL_COLORS, migrateCellColors } from "../config/cellColors";
 import { CELL_EMOJIS } from "../config/cellEmojis";
 import type { TableTemplate } from "../config/templates";
@@ -12,6 +12,8 @@ import {
   distanceTint,
   type Distance,
 } from "../config/distances";
+import { START_METHOD_INFO, type StartMethod } from "../config/startMethods";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { badgeVariants } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -40,7 +42,6 @@ import { Switch } from "@/components/ui/switch";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
-type StartMethod = "A" | "V";
 type HandicapPosition = "above" | "below";
 // Whether a start's form is trending up or down.
 type Trend = "up" | "down";
@@ -162,7 +163,6 @@ function colLabel(index: number): string {
   );
 }
 
-const START_METHODS: readonly StartMethod[] = ["A", "V"];
 
 function makeRow(height = 36): Row {
   return { id: uid(), height };
@@ -600,14 +600,16 @@ export function TableEditor({
                   {col.name || colLabel(ci)}
                 </span>
                 <div className="flex shrink-0 items-center gap-1">
-                  <HeaderValuePicker
-                    label="Startmetod"
+                  <StartMethodToggle
                     value={col.startMethod}
-                    options={START_METHODS}
-                    onSelect={(m) => setColumnStartMethod(col.id, m)}
                     // Auto start can't have handicaps — remove them first.
-                    disabledOptions={columnHasHandicap(col.id) ? ["A"] : undefined}
-                    disabledHint="Ta bort tilläggen för att välja autostart"
+                    locked={col.startMethod === "V" && columnHasHandicap(col.id)}
+                    onToggle={() =>
+                      setColumnStartMethod(
+                        col.id,
+                        col.startMethod === "A" ? "V" : "A",
+                      )
+                    }
                   />
                 </div>
               </div>
@@ -1006,6 +1008,54 @@ const TableCell = memo(function TableCell({
 
 // A column header badge that opens a short list of its possible values,
 // with the current one checked.
+// Two options don't need a menu: one click flips between auto and volt.
+// The pill names the current method in words with an icon (start car / volte
+// turn) so it reads without knowing the letter codes. When handicaps pin the
+// race to volt, it stays clickable but explains why instead of switching.
+function StartMethodToggle({
+  value,
+  locked,
+  onToggle,
+}: {
+  value: StartMethod;
+  locked: boolean;
+  onToggle: () => void;
+}) {
+  const info = START_METHOD_INFO[value];
+  const next = START_METHOD_INFO[value === "A" ? "V" : "A"];
+  const Icon = value === "A" ? CarFront : RotateCcw;
+  return (
+    <button
+      type="button"
+      aria-label={`Startmetod: ${info.full}. Byt till ${next.full.toLowerCase()}`}
+      title={
+        locked
+          ? `${info.full} — ta bort tilläggen för att välja autostart`
+          : `${info.full} — klicka för ${next.full.toLowerCase()}`
+      }
+      aria-disabled={locked || undefined}
+      onClick={() =>
+        locked
+          ? toast.info("Ta bort tilläggen för att välja autostart", {
+              description: "Lopp med tillägg är alltid voltstart.",
+            })
+          : onToggle()
+      }
+      className={cn(
+        "inline-flex h-8 sm:h-7 shrink-0 items-center gap-1 rounded-[5px] pl-1.5 pr-2 cursor-pointer font-display text-[11px] font-bold uppercase tracking-wider bg-(--tf-accent) text-white shadow-[inset_0_-2px_0_rgba(0,0,0,0.18)] transition-[filter,box-shadow,translate] duration-150 hover:brightness-90 active:translate-y-px active:shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70",
+        locked && "aria-disabled:hover:brightness-100",
+      )}
+    >
+      <Icon
+        key={value}
+        className="size-3.5 animate-in fade-in zoom-in-50 spin-in-[-90deg] duration-200"
+        strokeWidth={2.5}
+      />
+      {info.name}
+    </button>
+  );
+}
+
 function HeaderValuePicker<T extends string>({
   label,
   value,

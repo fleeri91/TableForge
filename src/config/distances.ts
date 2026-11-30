@@ -7,10 +7,10 @@ export type Distance = 'S' | 'M' | 'L' | 'ST';
 export const DISTANCES: readonly Distance[] = ['S', 'M', 'L', 'ST'];
 
 export const DISTANCE_INFO: Record<Distance, { name: string; meters: string }> = {
-  S: { name: 'Sprint', meters: 'ca 1 640 m' },
-  M: { name: 'Medel', meters: 'ca 2 140 m' },
-  L: { name: 'Lång', meters: 'ca 2 640 m' },
-  ST: { name: 'Stayer', meters: '3 140 m+' },
+  S: { name: 'Sprint', meters: '1 640 m' },
+  M: { name: 'Medel', meters: '2 140 m' },
+  L: { name: 'Lång', meters: '2 640 m' },
+  ST: { name: 'Stayer', meters: '3 140 m' },
 };
 
 /** 1-based step of a distance (S = 1 … ST = 4), or 0 if unknown. */
