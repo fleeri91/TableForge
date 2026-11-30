@@ -65,6 +65,37 @@ function clearTemplateDraft(templateId: string) {
   catch { /* storage unavailable */ }
 }
 
+// ── Session in the URL ───────────────────────────────────────────────────────
+// The open table is mirrored into the URL fragment — `#g=<templateId>` for a
+// game-type draft, `#s=<saveId>` for a save (a shared table keeps its own
+// `#t=` link) — so a page refresh reopens it instead of the startup screen.
+// The table's contents already survive a reload in localStorage; this only
+// records which one is open.
+const SESSION_TEMPLATE_PARAM = 'g';
+const SESSION_SAVE_PARAM = 's';
+
+function sessionHash(slot: ActiveSlot, templateId: string): string {
+  return slot.kind === 'save'
+    ? `#${SESSION_SAVE_PARAM}=${encodeURIComponent(slot.saveId)}`
+    : `#${SESSION_TEMPLATE_PARAM}=${encodeURIComponent(templateId)}`;
+}
+
+function restoreSession(
+  registry: SavedTable[],
+): { template: TableTemplate; slot: ActiveSlot } | null {
+  const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const saveId = params.get(SESSION_SAVE_PARAM);
+  if (saveId) {
+    const entry = registry.find(s => s.id === saveId);
+    if (!entry) return null;
+    const template = TABLE_TEMPLATES.find(t => t.id === entry.templateId) ?? TABLE_TEMPLATES[0];
+    return { template, slot: { kind: 'save', saveId } };
+  }
+  const templateId = params.get(SESSION_TEMPLATE_PARAM);
+  const template = templateId ? TABLE_TEMPLATES.find(t => t.id === templateId) : undefined;
+  return template ? { template, slot: { kind: 'draft', templateId: template.id } } : null;
+}
+
 function loadRegistry(): SavedTable[] {
   try {
     const raw = JSON.parse(localStorage.getItem(REGISTRY_KEY) ?? '[]');
@@ -109,10 +140,19 @@ export function App() {
   const [isDark, setIsDark] = useState(
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
   );
-  const [activeTemplate, setActiveTemplate] = useState<TableTemplate | null>(null);
+  // Read once: the saved-table registry and the session (if any) in the URL.
+  const [boot] = useState(() => {
+    const registry = loadRegistry();
+    return { registry, session: restoreSession(registry) };
+  });
+  const [activeTemplate, setActiveTemplate] = useState<TableTemplate | null>(
+    boot.session?.template ?? null,
+  );
   const [resetCount, setResetCount] = useState(0);
-  const [activeSlot, setActiveSlot] = useState<ActiveSlot>({ kind: 'draft', templateId: null });
-  const [savedTables, setSavedTables] = useState<SavedTable[]>(() => loadRegistry());
+  const [activeSlot, setActiveSlot] = useState<ActiveSlot>(
+    boot.session?.slot ?? { kind: 'draft', templateId: null },
+  );
+  const [savedTables, setSavedTables] = useState<SavedTable[]>(boot.registry);
   const [saveOpen, setSaveOpen] = useState(false);
   const [loadOpen, setLoadOpen] = useState(false);
   const [saveName, setSaveName] = useState('');
@@ -130,7 +170,7 @@ export function App() {
   // template, loading a save or resetting changes the key and so drops back
   // to that table instead of showing a stale ranking.
   const [ranking, setRanking] = useState<{ tableKey: string; snapshot: Record<string, unknown> | null } | null>(null);
-  const [started, setStarted] = useState(false);
+  const [started, setStarted] = useState(boot.session !== null);
   const [sharedSnapshot, setSharedSnapshot] = useState<Record<string, unknown> | null>(null);
   const [sharePending, setSharePending] = useState(() => readShareToken() !== null);
   const [shareError, setShareError] = useState(false);
@@ -166,6 +206,15 @@ export function App() {
       window.removeEventListener('hashchange', openFromHash);
     };
   }, []);
+
+  // Keep the URL pointing at the open table (see sessionHash). replaceState
+  // doesn't fire hashchange, so this never re-triggers the share loader.
+  useEffect(() => {
+    if (!started || !activeTemplate || activeSlot.kind === 'shared') return;
+    const hash = sessionHash(activeSlot, activeTemplate.id);
+    if (window.location.hash !== hash)
+      history.replaceState(null, '', window.location.pathname + window.location.search + hash);
+  }, [started, activeTemplate, activeSlot]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
