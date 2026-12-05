@@ -9,9 +9,7 @@ export const POINTS = {
   perEmoji: 2,
   topPick: 3,
   elite: 2,
-  goodDriver: 1,
   eliteTrainer: 2,
-  goodTrainer: 1,
   color: { [GREEN]: 3, [BLUE]: 2, [YELLOW]: 1, [RED]: 0 } as Record<
     string,
     number
@@ -31,9 +29,7 @@ interface RankingSnapshot {
   cellEmojis?: Record<string, string[]>;
   cellDisabled?: Record<string, boolean>;
   cellElite?: Record<string, boolean>;
-  cellGoodDriver?: Record<string, boolean>;
   cellEliteTrainer?: Record<string, boolean>;
-  cellGoodTrainer?: Record<string, boolean>;
   // Column id → emoji → row id
   columnTopPicks?: Record<string, Record<string, string>>;
 }
@@ -48,11 +44,7 @@ export interface RankedHorse {
   topPicks: string[];
   color: string | null;
   elite: boolean;
-  // Never set together with elite.
-  goodDriver: boolean;
   eliteTrainer: boolean;
-  // Never set together with eliteTrainer.
-  goodTrainer: boolean;
 }
 
 export interface RankedRace {
@@ -80,27 +72,16 @@ export function rankRaces(
       const topPicks = Object.keys(picks).filter((e) => picks[e] === row.id);
       const color = snap.cellColors?.[key] ?? null;
       const elite = snap.cellElite?.[key] ?? false;
-      const goodDriver = !elite && (snap.cellGoodDriver?.[key] ?? false);
       const eliteTrainer = snap.cellEliteTrainer?.[key] ?? false;
-      const goodTrainer =
-        !eliteTrainer && (snap.cellGoodTrainer?.[key] ?? false);
       const points =
         emojis.length * POINTS.perEmoji +
         (topPicks.length > 0 ? POINTS.topPick : 0) +
         (elite ? POINTS.elite : 0) +
-        (goodDriver ? POINTS.goodDriver : 0) +
         (eliteTrainer ? POINTS.eliteTrainer : 0) +
-        (goodTrainer ? POINTS.goodTrainer : 0) +
         (color !== null ? (POINTS.color[color] ?? 0) : 0);
       // "Marked" rather than points > 0, so a horse marked only red still
       // gets a place (at 0 points) above the ones nobody has looked at.
-      const marked =
-        emojis.length > 0 ||
-        color !== null ||
-        elite ||
-        goodDriver ||
-        eliteTrainer ||
-        goodTrainer;
+      const marked = emojis.length > 0 || color !== null || elite || eliteTrainer;
       horses.push({
         number: ri + 1,
         points,
@@ -109,9 +90,7 @@ export function rankRaces(
         topPicks,
         color,
         elite,
-        goodDriver,
         eliteTrainer,
-        goodTrainer,
       });
     });
 

@@ -57,6 +57,13 @@
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }
+
+  /* The table grew for easier reading on screen; printed, it stays at its
+     previous size (140px columns over the current 168px) so a full card
+     still fits across a landscape page. */
+  [data-table-grid] {
+    zoom: calc(140 / 168);
+  }
 }
 
 @theme inline {

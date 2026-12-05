@@ -35,12 +35,8 @@ interface WireTable {
   u?: Record<string, 0 | 1>;
   // Elite driver cells
   s?: string[];
-  // Good driver cells
-  g?: string[];
   // Elite trainer cells
   a?: string[];
-  // Good trainer cells
-  b?: string[];
 }
 
 export interface SharedTable {
@@ -81,9 +77,7 @@ type Snapshot = {
   columnTopPicks?: Record<string, Record<string, string>>;
   cellTrends?: Record<string, "up" | "down">;
   cellElite?: Record<string, boolean>;
-  cellGoodDriver?: Record<string, boolean>;
   cellEliteTrainer?: Record<string, boolean>;
-  cellGoodTrainer?: Record<string, boolean>;
 };
 
 function toWire(templateId: string, snap: Snapshot): WireTable {
@@ -140,9 +134,7 @@ function toWire(templateId: string, snap: Snapshot): WireTable {
     p: Object.keys(picks).length > 0 ? picks : undefined,
     u: remap(snap.cellTrends, (v) => (v === "up" ? 1 : 0)),
     s: flagged(snap.cellElite),
-    g: flagged(snap.cellGoodDriver),
     a: flagged(snap.cellEliteTrainer),
-    b: flagged(snap.cellGoodTrainer),
   };
 }
 
@@ -204,9 +196,7 @@ function fromWire(w: WireTable): SharedTable {
       columnTopPicks,
       cellTrends: remap(w.u, (v) => (v === 1 ? "up" : "down")),
       cellElite: flags(w.s),
-      cellGoodDriver: flags(w.g),
       cellEliteTrainer: flags(w.a),
-      cellGoodTrainer: flags(w.b),
     },
   };
 }
