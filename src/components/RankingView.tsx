@@ -40,7 +40,8 @@ export function RankingView({
         </Button>
         <p className="text-xs text-muted-foreground">
           Emoji {POINTS.perEmoji} p · Toppval {POINTS.topPick} p · Stjärnkusk{" "}
-          {POINTS.elite} p · Stjärntränare {POINTS.eliteTrainer} p · Färg{" "}
+          {POINTS.elite} p · Bra kusk {POINTS.goodDriver} p · Stjärntränare{" "}
+          {POINTS.eliteTrainer} p · Bra tränare {POINTS.goodTrainer} p · Färg{" "}
           {CELL_COLORS.map(
             (c) => `${c.label} ${POINTS.color[c.value] ?? 0}`,
           ).join(" / ")}
@@ -116,21 +117,21 @@ export function RankingView({
                     <span className="w-12 shrink-0 font-medium tabular-nums text-foreground">
                       Nr {h.number}
                     </span>
-                    {h.elite && (
-                      <Star
-                        className="-ml-1 size-3.5 shrink-0 fill-amber-400 text-amber-400"
-                        strokeWidth={0}
-                        aria-label="Stjärnkusk"
+                    {(h.elite || h.goodDriver) && (
+                      <Stars
+                        count={h.elite ? 2 : 1}
+                        className="-ml-1 text-amber-400"
+                        label={h.elite ? "Stjärnkusk" : "Bra kusk"}
                       />
                     )}
-                    {h.eliteTrainer && (
-                      <Star
+                    {(h.eliteTrainer || h.goodTrainer) && (
+                      <Stars
+                        count={h.eliteTrainer ? 2 : 1}
                         className={[
-                          "size-3.5 shrink-0 fill-sky-500 text-sky-500",
-                          h.elite ? "-ml-2" : "-ml-1",
+                          "text-sky-500",
+                          h.elite || h.goodDriver ? "-ml-1.5" : "-ml-1",
                         ].join(" ")}
-                        strokeWidth={0}
-                        aria-label="Stjärntränare"
+                        label={h.eliteTrainer ? "Stjärntränare" : "Bra tränare"}
                       />
                     )}
                     <span className="flex min-w-0 flex-1 flex-wrap gap-1 text-base leading-none">
@@ -154,5 +155,33 @@ export function RankingView({
         ))}
       </div>
     </div>
+  );
+}
+
+// One or two overlapping stars, read out as a single label.
+function Stars({
+  count,
+  className,
+  label,
+}: {
+  count: number;
+  className: string;
+  label: string;
+}) {
+  return (
+    <span
+      className={["flex shrink-0", className].join(" ")}
+      role="img"
+      aria-label={label}
+      title={label}
+    >
+      {Array.from({ length: count }, (_, i) => (
+        <Star
+          key={i}
+          className={["size-3.5 fill-current", i > 0 ? "-ml-1.5" : ""].join(" ")}
+          strokeWidth={0}
+        />
+      ))}
+    </span>
   );
 }

@@ -107,7 +107,7 @@ function loadRegistry(): SavedTable[] {
 // into the table.
 const MARK_KEYS = [
   'cellColors', 'cellEmojis', 'cellDisabled', 'cellHandicaps',
-  'cellTrends', 'cellElite', 'cellEliteTrainer',
+  'cellTrends', 'cellElite', 'cellGoodDriver', 'cellEliteTrainer', 'cellGoodTrainer',
 ] as const;
 
 // Whether an unsaved table differs from a fresh one of its template: any

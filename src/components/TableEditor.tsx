@@ -5,6 +5,7 @@ import { CELL_EMOJIS } from "../config/cellEmojis";
 import type { TableTemplate } from "../config/templates";
 import { RankImportDialog, type RaceImport } from "./RankImportDialog";
 import { DistanceMeter } from "./DistanceMeter";
+import { POINTS } from "../lib/ranking";
 import {
   DISTANCES,
   DISTANCE_INFO,
@@ -41,6 +42,9 @@ import { Switch } from "@/components/ui/switch";
 type HandicapPosition = "above" | "below";
 // Whether a start's form is trending up or down.
 type Trend = "up" | "down";
+// How highly a start's driver or trainer is rated: a star, or good — a
+// notch below.
+type Level = "elite" | "good";
 
 interface Handicap {
   meters: number;
@@ -141,6 +145,14 @@ interface MenuItem {
     active: Trend | null;
     onSelect: (trend: Trend | null) => void;
   };
+  // Driver and trainer level, one row each, one choice per row.
+  // undefined: several cells that differ, so nothing is shown as picked.
+  staffPicker?: {
+    driver: Level | null | undefined;
+    onDriver: (level: Level | null) => void;
+    trainer: Level | null | undefined;
+    onTrainer: (level: Level | null) => void;
+  };
   // A labeled on/off switch row, styled like the picker sections above it.
   toggle?: {
     label: string;
@@ -154,6 +166,29 @@ interface MenuItem {
 const HANDICAP_PRESETS = [20, 40, 60, 80];
 // The color picker's "no color" option, as a ToggleGroup value.
 const NO_COLOR = "none";
+// The "Kusk & tränare" picker's rows and their buttons, in order.
+const STAFF_ROWS: {
+  key: "driver" | "trainer";
+  label: string;
+  options: { value: Level; label: string; points: number; stars: number }[];
+}[] = [
+  {
+    key: "driver",
+    label: "Kusk",
+    options: [
+      { value: "elite", label: "Stjärnkusk", points: POINTS.elite, stars: 2 },
+      { value: "good", label: "Bra kusk", points: POINTS.goodDriver, stars: 1 },
+    ],
+  },
+  {
+    key: "trainer",
+    label: "Tränare",
+    options: [
+      { value: "elite", label: "Stjärntränare", points: POINTS.eliteTrainer, stars: 2 },
+      { value: "good", label: "Bra tränare", points: POINTS.goodTrainer, stars: 1 },
+    ],
+  },
+];
 const TRENDS: { value: Trend; label: string }[] = [
   { value: "up", label: "Uppåt" },
   { value: "down", label: "Nedåt" },
@@ -318,10 +353,19 @@ export function TableEditor({
   const [cellElite, setCellElite] = useState<Record<string, boolean>>(
     () => (saved?.cellElite as Record<string, boolean>) ?? {},
   );
+  // Cells whose start has a good driver — a notch below a star driver, and
+  // never set on the same cell as one.
+  const [cellGoodDriver, setCellGoodDriver] = useState<
+    Record<string, boolean>
+  >(() => (saved?.cellGoodDriver as Record<string, boolean>) ?? {});
   // Cells whose start has an elite (star) trainer.
   const [cellEliteTrainer, setCellEliteTrainer] = useState<
     Record<string, boolean>
   >(() => (saved?.cellEliteTrainer as Record<string, boolean>) ?? {});
+  // Cells whose start has a good trainer; never together with an elite one.
+  const [cellGoodTrainer, setCellGoodTrainer] = useState<
+    Record<string, boolean>
+  >(() => (saved?.cellGoodTrainer as Record<string, boolean>) ?? {});
 
   // ── Persist to localStorage ────────────────────────────────────────────────
   // Debounced: typing fires many state updates in
@@ -341,7 +385,9 @@ export function TableEditor({
     columnTopPicks,
     cellTrends,
     cellElite,
+    cellGoodDriver,
     cellEliteTrainer,
+    cellGoodTrainer,
   };
   if (snapshotRef) snapshotRef.current = latestSnapshotRef.current;
 
@@ -370,7 +416,9 @@ export function TableEditor({
     columnTopPicks,
     cellTrends,
     cellElite,
+    cellGoodDriver,
     cellEliteTrainer,
+    cellGoodTrainer,
   ]);
 
   useEffect(() => () => persist(), [persist]);
@@ -504,29 +552,34 @@ export function TableEditor({
       return { ...prev, [k]: trend };
     });
 
+  // Star driver and good driver are two levels of the same thing, stored
+  // as separate flags; setting one clears the other.
   const isCellElite = (rId: string, cId: string) =>
     cellElite[cellKey(rId, cId)] ?? false;
-  const toggleCellElite = (rId: string, cId: string) =>
-    setCellElite((prev) => {
-      const k = cellKey(rId, cId);
-      if (prev[k]) {
-        const { [k]: _, ...rest } = prev;
-        return rest;
-      }
-      return { ...prev, [k]: true };
-    });
+  const isCellGoodDriver = (rId: string, cId: string) =>
+    cellGoodDriver[cellKey(rId, cId)] ?? false;
+  const getCellDriver = (rId: string, cId: string): Level | null =>
+    isCellElite(rId, cId) ? "elite" : isCellGoodDriver(rId, cId) ? "good" : null;
+  const setCellsDriver = (keys: string[], level: Level | null) => {
+    setCellsFlag(setCellElite, keys, level === "elite");
+    setCellsFlag(setCellGoodDriver, keys, level === "good");
+  };
 
+  // The trainer works the same way.
   const isCellEliteTrainer = (rId: string, cId: string) =>
     cellEliteTrainer[cellKey(rId, cId)] ?? false;
-  const toggleCellEliteTrainer = (rId: string, cId: string) =>
-    setCellEliteTrainer((prev) => {
-      const k = cellKey(rId, cId);
-      if (prev[k]) {
-        const { [k]: _, ...rest } = prev;
-        return rest;
-      }
-      return { ...prev, [k]: true };
-    });
+  const isCellGoodTrainer = (rId: string, cId: string) =>
+    cellGoodTrainer[cellKey(rId, cId)] ?? false;
+  const getCellTrainer = (rId: string, cId: string): Level | null =>
+    isCellEliteTrainer(rId, cId)
+      ? "elite"
+      : isCellGoodTrainer(rId, cId)
+        ? "good"
+        : null;
+  const setCellsTrainer = (keys: string[], level: Level | null) => {
+    setCellsFlag(setCellEliteTrainer, keys, level === "elite");
+    setCellsFlag(setCellGoodTrainer, keys, level === "good");
+  };
 
   // ── Bulk cell operations (Ctrl+click selection) ───────────────────────────
 
@@ -556,6 +609,7 @@ export function TableEditor({
     on: boolean,
   ) =>
     setter((prev) => {
+      if (keys.every((k) => (prev[k] ?? false) === on)) return prev;
       const next = { ...prev };
       for (const k of keys) {
         if (on) next[k] = true;
@@ -845,7 +899,9 @@ export function TableEditor({
                 handicap={getCellHandicap(row.id, col.id)}
                 trend={getCellTrend(row.id, col.id)}
                 isElite={isCellElite(row.id, col.id)}
+                isGoodDriver={isCellGoodDriver(row.id, col.id)}
                 isEliteTrainer={isCellEliteTrainer(row.id, col.id)}
+                isGoodTrainer={isCellGoodTrainer(row.id, col.id)}
                 onOpenMenu={openCtxMenu}
               />
             ))}
@@ -918,18 +974,13 @@ export function TableEditor({
             },
             { divider: true },
             {
-              toggle: {
-                label: "Stjärnkusk",
-                checked: isCellElite(single.rowId, single.colId),
-                onToggle: () => toggleCellElite(single.rowId, single.colId),
-              },
-            },
-            {
-              toggle: {
-                label: "Stjärntränare",
-                checked: isCellEliteTrainer(single.rowId, single.colId),
-                onToggle: () =>
-                  toggleCellEliteTrainer(single.rowId, single.colId),
+              staffPicker: {
+                driver: getCellDriver(single.rowId, single.colId),
+                onDriver: (d) =>
+                  setCellsDriver([cellKey(single.rowId, single.colId)], d),
+                trainer: getCellTrainer(single.rowId, single.colId),
+                onTrainer: (t) =>
+                  setCellsTrainer([cellKey(single.rowId, single.colId)], t),
               },
             },
             { divider: true },
@@ -994,24 +1045,33 @@ export function TableEditor({
               },
             },
             { divider: true },
-            ...(
-              [
-                ["Struken", isCellDisabled, setCellDisabled, true],
-                ["Stjärnkusk", isCellElite, setCellElite, false],
-                ["Stjärntränare", isCellEliteTrainer, setCellEliteTrainer, false],
-              ] as const
-            ).flatMap(([label, get, setter, locksMenu], i) => {
-              const checked = menuCells.every((c) => get(c.rowId, c.colId));
-              const item: MenuItem = {
+            (() => {
+              const checked = menuCells.every((c) =>
+                isCellDisabled(c.rowId, c.colId),
+              );
+              return {
                 toggle: {
-                  label,
+                  label: "Struken",
                   checked,
-                  onToggle: () => setCellsFlag(setter, menuKeys, !checked),
-                  locksMenu,
+                  onToggle: () =>
+                    setCellsFlag(setCellDisabled, menuKeys, !checked),
+                  locksMenu: true,
                 },
               };
-              return i === 0 ? [item, { divider: true }] : [item];
-            }),
+            })(),
+            { divider: true },
+            {
+              staffPicker: {
+                driver: common(
+                  menuCells.map((c) => getCellDriver(c.rowId, c.colId)),
+                ),
+                onDriver: (d) => setCellsDriver(menuKeys, d),
+                trainer: common(
+                  menuCells.map((c) => getCellTrainer(c.rowId, c.colId)),
+                ),
+                onTrainer: (t) => setCellsTrainer(menuKeys, t),
+              },
+            },
             { divider: true },
             {
               trendPicker: {
@@ -1079,7 +1139,9 @@ interface TableCellProps {
   handicap: Handicap | null;
   trend: Trend | null;
   isElite: boolean;
+  isGoodDriver: boolean;
   isEliteTrainer: boolean;
+  isGoodTrainer: boolean;
   /** "Race, start number" — the cell's name for screen readers. */
   label: string;
   /** Row and column index, for arrow-key moves between cells. */
@@ -1113,7 +1175,9 @@ const TableCell = memo(function TableCell({
   handicap,
   trend,
   isElite,
+  isGoodDriver,
   isEliteTrainer,
+  isGoodTrainer,
   label,
   rowIndex,
   colIndex,
@@ -1198,15 +1262,30 @@ const TableCell = memo(function TableCell({
         </div>
       )}
 
-      {/* Elite driver/trainer and form trend — corner flags that take no
-          space from the cell's contents. The elite driver flag folds into
-          the top-left corner and the elite trainer flag into the
-          bottom-left; the trend flag sits top-right for up, bottom-right
+      {/* Driver/trainer and form trend — corner flags that take no space
+          from the cell's contents. The driver flag folds into the top-left
+          corner and the trainer flag into the bottom-left, each with two
+          stars for a star and one for a good one; the trend flag sits top-right for up, bottom-right
           for down, so its position alone reads as the direction. */}
       {!isDisabled && isElite && (
         <span
-          className="absolute top-0 left-0 size-4 bg-amber-400 pointer-events-none [clip-path:polygon(0_0,100%_0,0_100%)]"
+          className="absolute top-0 left-0 size-5 bg-amber-400 pointer-events-none [clip-path:polygon(0_0,100%_0,0_100%)]"
           title="Stjärnkusk"
+        >
+          <Star
+            className="absolute top-px left-px size-1.5 text-white fill-current"
+            strokeWidth={0}
+          />
+          <Star
+            className="absolute top-px left-[7px] size-1.5 text-white fill-current"
+            strokeWidth={0}
+          />
+        </span>
+      )}
+      {!isDisabled && !isElite && isGoodDriver && (
+        <span
+          className="absolute top-0 left-0 size-4 bg-amber-400 pointer-events-none [clip-path:polygon(0_0,100%_0,0_100%)]"
+          title="Bra kusk"
         >
           <Star
             className="absolute top-px left-px size-2 text-white fill-current"
@@ -1216,8 +1295,23 @@ const TableCell = memo(function TableCell({
       )}
       {!isDisabled && isEliteTrainer && (
         <span
-          className="absolute bottom-0 left-0 size-4 bg-sky-500 pointer-events-none [clip-path:polygon(0_0,100%_100%,0_100%)]"
+          className="absolute bottom-0 left-0 size-5 bg-sky-500 pointer-events-none [clip-path:polygon(0_0,100%_100%,0_100%)]"
           title="Stjärntränare"
+        >
+          <Star
+            className="absolute bottom-px left-px size-1.5 text-white fill-current"
+            strokeWidth={0}
+          />
+          <Star
+            className="absolute bottom-px left-[7px] size-1.5 text-white fill-current"
+            strokeWidth={0}
+          />
+        </span>
+      )}
+      {!isDisabled && !isEliteTrainer && isGoodTrainer && (
+        <span
+          className="absolute bottom-0 left-0 size-4 bg-sky-500 pointer-events-none [clip-path:polygon(0_0,100%_100%,0_100%)]"
+          title="Bra tränare"
         >
           <Star
             className="absolute bottom-px left-px size-2 text-white fill-current"
@@ -1580,6 +1674,68 @@ function ContextMenu({
               );
             })}
           </ToggleGroup>
+        </div>
+      );
+    }
+
+    if (item.staffPicker) {
+      const picker = item.staffPicker;
+      const handlers = {
+        driver: [picker.driver, picker.onDriver],
+        trainer: [picker.trainer, picker.onTrainer],
+      } as const;
+      const stars = (n: number) => (
+        <span data-stars className="flex shrink-0 items-center">
+          {Array.from({ length: n }, (_, s) => (
+            <Star
+              key={s}
+              className={["size-3.5 fill-current", s > 0 ? "-ml-1" : ""].join(" ")}
+              strokeWidth={0}
+            />
+          ))}
+        </span>
+      );
+      return (
+        <div key={i} className="px-3 pt-2.5 pb-1.5">
+          <p className="font-display text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+            Kusk & tränare
+          </p>
+          <div className="flex flex-col gap-1.5">
+            {STAFF_ROWS.map((row) => {
+              const [active, onSelect] = handlers[row.key];
+              // One choice per row: picking the other level switches to
+              // it, picking the active one clears it.
+              return (
+                <ToggleGroup
+                  key={row.key}
+                  aria-label={row.label}
+                  spacing={1.5}
+                  className="grid w-full grid-cols-2"
+                  value={active ? [active] : []}
+                  onValueChange={([next]) =>
+                    onSelect((next as Level | undefined) ?? null)
+                  }
+                >
+                  {row.options.map((o) => (
+                    <ToggleGroupItem
+                      key={o.value}
+                      value={o.value}
+                      title={`${o.label} (${o.points} p)`}
+                      className={[
+                        "h-8 min-w-0 justify-start gap-1.5 rounded-md px-2 font-display text-xs font-bold whitespace-nowrap bg-muted text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                        row.key === "trainer"
+                          ? "[&>[data-stars]]:text-sky-500 aria-pressed:bg-sky-600 aria-pressed:text-white aria-pressed:hover:bg-sky-600 aria-pressed:hover:text-white aria-pressed:[&>[data-stars]]:text-white"
+                          : "[&>[data-stars]]:text-amber-400 aria-pressed:bg-amber-400 aria-pressed:text-amber-950 aria-pressed:hover:bg-amber-400 aria-pressed:hover:text-amber-950 aria-pressed:[&>[data-stars]]:text-amber-950",
+                      ].join(" ")}
+                    >
+                      {stars(o.stars)}
+                      {o.label}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              );
+            })}
+          </div>
         </div>
       );
     }
