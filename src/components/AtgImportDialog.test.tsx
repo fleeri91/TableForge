@@ -80,6 +80,73 @@ describe("AtgImportDialog", () => {
     expect(button("Uppdatera")).toBeDefined();
   });
 
+  // Picks a file through the dialog's hidden file input.
+  async function pickFile(text: string) {
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      value: [new File([text], "v86.json", { type: "application/json" })],
+    });
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  }
+
+  it("imports a valid picked file straight away", async () => {
+    mount();
+    const onConfirm = vi.fn<(game: AtgGame) => void>();
+    const onOpenChange = vi.fn();
+    render({ onConfirm, onOpenChange });
+    await pickFile(JSON.stringify(fixture));
+    expect(onConfirm.mock.calls[0][0].id).toBe("V86_2026-12-09_40_1");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("shows a picked file that can't be used, with its error", async () => {
+    mount();
+    const onConfirm = vi.fn();
+    render({ onConfirm, validate: () => ({ ok: false, error: "Filen gäller en annan omgång." }) });
+    await pickFile(JSON.stringify(fixture));
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(document.querySelector("textarea")!.value).not.toBe("");
+    expect(document.body.textContent).toContain("Filen gäller en annan omgång.");
+  });
+
+  it("has a live status line from the start, for screen readers", () => {
+    mount();
+    render();
+    const status = document.querySelector('[role="status"]')!;
+    expect(status).not.toBeNull();
+    expect(status.textContent).toBe("");
+  });
+
+  it("names the text field and flags it when the text can't be used", () => {
+    mount();
+    render();
+    const area = document.querySelector("textarea")!;
+    expect(area.getAttribute("aria-label")).toBe("JSON från ATG");
+    expect(area.getAttribute("aria-invalid")).toBe("false");
+    paste("{}");
+    expect(area.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("ignores a file that finishes reading after the dialog closed", async () => {
+    mount();
+    const onConfirm = vi.fn();
+    render({ onConfirm });
+    let finish: (text: string) => void = () => {};
+    const slowFile = { text: () => new Promise<string>((r) => (finish = r)) };
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { configurable: true, value: [slowFile] });
+    act(() => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    render({ onConfirm, open: false });
+    await act(async () => finish(JSON.stringify(fixture)));
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
   it("starts empty when reopened", () => {
     mount();
     const props = render();

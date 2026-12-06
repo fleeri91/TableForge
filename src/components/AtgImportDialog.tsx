@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FileJson } from "lucide-react";
 import {
   describeAtgGame,
@@ -38,16 +38,43 @@ export function AtgImportDialog({
   const [text, setText] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
 
+  // Text is cleared, and the mode taken, when the dialog opens — not when it
+  // closes, so it doesn't change while fading out.
+  const [wasOpen, setWasOpen] = useState(open);
+  const [shownMode, setShownMode] = useState(mode);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setText("");
+  }
+  if (open && mode !== shownMode) setShownMode(mode);
+
+  // Read by a file pick that finishes after the dialog closed.
+  const openRef = useRef(open);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
+
   const parsed = text.trim() === "" ? null : parseAtgText(text);
   const checked = parsed?.ok ? validate(parsed.value) : parsed;
   const game = parsed?.ok && checked?.ok ? parsed.value : null;
 
-  const close = (next: boolean) => {
-    if (!next) setText("");
-    onOpenChange(next);
+  const close = (next: boolean) => onOpenChange(next);
+
+  // A picked file that can be used goes straight through; one that can't
+  // lands in the field, with its error under it.
+  const pickFile = async (file: File) => {
+    const fileText = await file.text();
+    if (!openRef.current) return;
+    const read = parseAtgText(fileText);
+    if (read.ok && validate(read.value).ok) {
+      onConfirm(read.value);
+      close(false);
+    } else {
+      setText(fileText);
+    }
   };
 
-  const action = mode === "import" ? "Importera" : "Uppdatera";
+  const action = shownMode === "import" ? "Importera" : "Uppdatera";
 
   return (
     <Dialog open={open} onOpenChange={close}>
@@ -65,22 +92,23 @@ export function AtgImportDialog({
           autoFocus
           spellCheck={false}
           placeholder={'{"@type":".Game","id":"V86_…'}
+          aria-label="JSON från ATG"
+          aria-invalid={checked !== null && !game}
           value={text}
           onChange={(e) => setText(e.target.value)}
           className="h-32 field-sizing-fixed resize-none font-mono text-xs"
         />
 
-        {checked && (
-          <p
-            role="status"
-            className={[
-              "text-sm",
-              game ? "text-foreground" : "text-destructive",
-            ].join(" ")}
-          >
-            {game ? `✓ ${describeAtgGame(game)}` : !checked.ok && checked.error}
-          </p>
-        )}
+        {/* Always there, so screen readers announce when its text changes. */}
+        <p
+          role="status"
+          className={[
+            "text-sm empty:hidden",
+            game ? "text-foreground" : "text-destructive",
+          ].join(" ")}
+        >
+          {game ? `✓ ${describeAtgGame(game)}` : checked && !checked.ok ? checked.error : null}
+        </p>
 
         <input
           ref={fileInput}
@@ -91,7 +119,7 @@ export function AtgImportDialog({
             const file = e.target.files?.[0];
             // Cleared so picking the same file again still fires.
             e.target.value = "";
-            if (file) setText(await file.text());
+            if (file) await pickFile(file);
           }}
         />
 
