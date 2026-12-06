@@ -1,0 +1,31 @@
+# Lint, test and build on every push and pull request. The share-link tests
+# matter most: they fail if a change would break links already sent.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.9
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Test
+        run: bun run test
+
+      # Also type-checks (tsc -b runs first).
+      - name: Build
+        run: bun run build
