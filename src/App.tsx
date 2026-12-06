@@ -3,6 +3,7 @@ import { Save, FolderOpen, FileText, RotateCcw, Sun, Moon, Trash2, Link, Trophy,
 import { toast } from 'sonner';
 import { TableEditor } from './components/TableEditor';
 import { RankingView } from './components/RankingView';
+import { matchesSaved } from './components/table/tableState';
 import { TABLE_TEMPLATES, type TableTemplate } from './config/templates';
 import { getGameTypeColor } from './config/gameTypes';
 import { decodeShare, encodeShare, readShareToken, shareUrl } from './lib/share';
@@ -449,7 +450,7 @@ export function App() {
   function hasUnsavedWork() {
     const snap = snapshotRef.current;
     if (activeSave) {
-      try { return JSON.stringify(snap) !== localStorage.getItem(activeSave.dataKey); }
+      try { return !matchesSaved(snap, localStorage.getItem(activeSave.dataKey), template); }
       catch { return true; }
     }
     return hasWork(snap, template);

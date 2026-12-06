@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { GREEN } from "../../config/cellColors";
 import type { TableTemplate } from "../../config/templates";
 import { COL_W, OLD_COL_W, OLD_ROW_H, ROW_H } from "./model";
-import { loadTable } from "./tableState";
+import { loadTable, matchesSaved } from "./tableState";
 
 const V75: TableTemplate = {
   id: "v75",
@@ -79,5 +79,35 @@ describe("loadTable", () => {
     expect(t.cellColors).toEqual({ "r1:c1": GREEN });
     expect(t.columnTopPicks).toEqual({ c1: { "🐝": "r1" } });
     expect(t.cellEmojis).toEqual({ "r1:c1": ["🐝", "🤖"] });
+  });
+});
+
+describe("matchesSaved", () => {
+  // A save from before the size, color and top-pick migrations.
+  const oldSave = {
+    columns: [column({ width: OLD_COL_W, distance: undefined })],
+    rows: [{ id: "r1", height: OLD_ROW_H }],
+    cellColors: { "r1:c1": "var(--green-5)" },
+    columnTopPicks: { c1: { rowId: "r1", emoji: "🐝" } },
+  };
+  const raw = JSON.stringify(oldSave);
+  // What the editor holds right after opening it.
+  const live = () =>
+    loadTable(JSON.parse(raw), V75) as unknown as Record<string, unknown>;
+
+  it("treats a freshly opened old save as unchanged", () => {
+    expect(raw).not.toBe(JSON.stringify(live()));
+    expect(matchesSaved(live(), raw, V75)).toBe(true);
+  });
+
+  it("notices a real edit", () => {
+    const edited = live();
+    edited.cellColors = {};
+    expect(matchesSaved(edited, raw, V75)).toBe(false);
+  });
+
+  it("treats a missing or corrupt save as changed", () => {
+    expect(matchesSaved(live(), null, V75)).toBe(false);
+    expect(matchesSaved(live(), "{not json", V75)).toBe(false);
   });
 });

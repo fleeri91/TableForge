@@ -103,3 +103,21 @@ export function loadTable(
     cellEliteTrainer: (saved?.cellEliteTrainer as Record<string, boolean>) ?? {},
   };
 }
+
+// Whether a live table matches its stored save. A save written before a
+// migration doesn't match the migrated live table byte for byte, so the
+// stored copy is loaded the same way before the two are compared —
+// otherwise such saves would always look changed.
+export function matchesSaved(
+  snapshot: Record<string, unknown> | null,
+  raw: string | null,
+  template: TableTemplate,
+): boolean {
+  if (snapshot === null || raw === null) return snapshot === null && raw === null;
+  try {
+    const stored = JSON.parse(raw) as Record<string, unknown> | null;
+    return JSON.stringify(snapshot) === JSON.stringify(loadTable(stored, template));
+  } catch {
+    return false;
+  }
+}
