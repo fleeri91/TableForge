@@ -328,6 +328,24 @@ export function App() {
   const tableKey = `${storageKey}-${resetCount}`;
   const showRanking = ranking?.tableKey === tableKey;
 
+  // A shared table's edits live only in memory, and a reload decodes the
+  // link again. Keeping the link in the address bar up to date with each
+  // settled edit means a reload brings back the edited table, and copying
+  // the address shares what's on screen. replaceState doesn't fire
+  // hashchange, so this never re-triggers the share loader.
+  function syncShareLink(snapshot: Record<string, unknown>) {
+    if (activeSlot.kind !== 'shared') return;
+    const before = readShareToken();
+    encodeShare(template.id, snapshot)
+      .then(token => {
+        // If the link changed meanwhile, the table was left or another link
+        // opened — don't put this one back.
+        if (readShareToken() !== before || before === token) return;
+        history.replaceState(null, '', shareUrl(token));
+      })
+      .catch(() => { /* keep the link as it was */ });
+  }
+
   // Leaving a shared table drops its link from the address bar, so a reload
   // doesn't pull it back up over whatever was opened instead.
   function clearShareHash() {
@@ -709,6 +727,7 @@ export function App() {
               storageKey={storageKey}
               initialSnapshot={activeSlot.kind === 'shared' ? sharedSnapshot : null}
               snapshotRef={snapshotRef}
+              onSettle={syncShareLink}
               accentColor={getGameTypeColor(template.id)}
               accentSoft={getGameTypeColor(template.id, 3)}
               accentBorder={getGameTypeColor(template.id, 7)}

@@ -1,0 +1,105 @@
+import { migrateCellColors } from "../../config/cellColors";
+import { isDistance } from "../../config/distances";
+import { isStartMethod } from "../../config/startMethods";
+import type { TableTemplate } from "../../config/templates";
+import {
+  COL_W,
+  loadTopPicks,
+  makeRow,
+  OLD_COL_W,
+  OLD_ROW_H,
+  ROW_H,
+  sortEmojis,
+  uid,
+  type Column,
+  type ColumnTopPicks,
+  type Handicap,
+  type Row,
+  type Trend,
+} from "./model";
+
+// ── Table state ─────────────────────────────────────────────────────────────
+// Everything a table holds. Cell maps are keyed by cellKey (rowId:colId).
+// This is also the snapshot that is saved, shared and ranked.
+
+export interface TableState {
+  columns: Column[];
+  rows: Row[];
+  cellColors: Record<string, string>;
+  cellEmojis: Record<string, string[]>;
+  cellDisabled: Record<string, boolean>;
+  cellHandicaps: Record<string, Handicap>;
+  columnTopPicks: ColumnTopPicks;
+  cellTrends: Record<string, Trend>;
+  // Cells whose start has an elite (star) driver.
+  cellElite: Record<string, boolean>;
+  // Cells whose start has an elite (star) trainer.
+  cellEliteTrainer: Record<string, boolean>;
+}
+
+export function loadSaved(key: string) {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "null") as Record<
+      string,
+      unknown
+    > | null;
+  } catch {
+    return null;
+  }
+}
+
+// Builds a table from a save or share link, migrating whatever older
+// versions stored differently — or a fresh one of the template if there's
+// nothing to load.
+export function loadTable(
+  saved: Record<string, unknown> | null,
+  template: TableTemplate,
+): TableState {
+  const savedColumns = saved?.columns as Column[] | undefined;
+  const savedRows = saved?.rows as Row[] | undefined;
+
+  const columns =
+    Array.isArray(savedColumns) && savedColumns.length > 0
+      ? // Older saves may predate the distance/startMethod fields, and a
+        // share link may carry values this version doesn't know — default
+        // them.
+        savedColumns.map((c) => ({
+          ...c,
+          width: c.width === OLD_COL_W ? COL_W : c.width,
+          distance: isDistance(c.distance) ? c.distance : "M",
+          startMethod: isStartMethod(c.startMethod) ? c.startMethod : "A",
+        }))
+      : Array.from({ length: template.columns }, (_, i): Column => ({
+          id: uid(),
+          name: `${template.columnPrefix}:${i + 1}`,
+          width: COL_W,
+          distance: "M",
+          startMethod: "A",
+        }));
+
+  const rows =
+    Array.isArray(savedRows) && savedRows.length > 0
+      ? savedRows.map((r) =>
+          r.height === OLD_ROW_H ? { ...r, height: ROW_H } : r,
+        )
+      : Array.from({ length: template.rows }, () => makeRow());
+
+  return {
+    columns,
+    rows,
+    cellColors: migrateCellColors(
+      (saved?.cellColors as Record<string, string>) ?? {},
+    ),
+    cellEmojis: Object.fromEntries(
+      Object.entries((saved?.cellEmojis as Record<string, string[]>) ?? {}).map(
+        ([k, v]) => [k, sortEmojis(v)],
+      ),
+    ),
+    cellDisabled: (saved?.cellDisabled as Record<string, boolean>) ?? {},
+    cellHandicaps: (saved?.cellHandicaps as Record<string, Handicap>) ?? {},
+    columnTopPicks: loadTopPicks(saved?.columnTopPicks),
+    cellTrends: (saved?.cellTrends as Record<string, Trend>) ?? {},
+    cellElite: (saved?.cellElite as Record<string, boolean>) ?? {},
+    cellEliteTrainer: (saved?.cellEliteTrainer as Record<string, boolean>) ?? {},
+  };
+}
