@@ -104,3 +104,25 @@ describe("rankRaces", () => {
     expect(rankRaces(snap)[0].name).toBe("Lopp 1");
   });
 });
+
+describe("rankRaces with an ATG field", () => {
+  // Race "c" from an ATG file with horses 1 and 2 only; the table has 4 rows.
+  const field = (marks: Record<string, unknown> = {}) => {
+    const snap = race(4, marks);
+    (snap.columns[0] as Record<string, unknown>).starters = [1, 2];
+    return snap;
+  };
+
+  it("hides start numbers with no horse", () => {
+    expect(horses(field()).map((h) => h.number)).toEqual([1, 2]);
+  });
+
+  it("still shows a number with no horse if it has been marked", () => {
+    const snap = field({ cellColors: { "r4:c": GREEN } });
+    expect(horses(snap).map((h) => h.number)).toEqual([4, 1, 2]);
+  });
+
+  it("shows every row for a table set up by hand", () => {
+    expect(horses(race(4))).toHaveLength(4);
+  });
+});

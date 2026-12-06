@@ -11,7 +11,13 @@ import {
   multiCellMenuItems,
   singleCellMenuItems,
 } from "./table/cellMenuItems";
-import { cellKey, colLabel, MAX_ROWS } from "./table/model";
+import {
+  cellKey,
+  colLabel,
+  hasNoHorse,
+  type Column,
+  type Row,
+} from "./table/model";
 import { loadSaved, loadTable } from "./table/tableState";
 import { useTableData } from "./table/useTableData";
 import { usePersist } from "./table/usePersist";
@@ -80,6 +86,19 @@ export function TableEditor({
     if (data.deleteRow(rowId) && ctxMenu?.cells.some((c) => c.rowId === rowId))
       closeMenu();
   };
+
+  // A cell with no horse (a start number missing from an ATG race) is drawn
+  // as empty space — unless something has been put on it, which stays
+  // visible so nothing the user entered is hidden.
+  const isBlank = (row: Row, col: Column, ri: number) =>
+    hasNoHorse(col, ri + 1) &&
+    data.getCellColor(row.id, col.id) === null &&
+    data.getCellEmojis(row.id, col.id).length === 0 &&
+    data.getCellTopPicks(row.id, col.id).length === 0 &&
+    data.getCellTrend(row.id, col.id) === null &&
+    data.getCellHandicap(row.id, col.id) === null &&
+    !data.isCellElite(row.id, col.id) &&
+    !data.isCellEliteTrainer(row.id, col.id);
 
   const menuCells = ctxMenu?.cells ?? [];
   const single = menuCells.length === 1 ? menuCells[0] : null;
@@ -171,46 +190,68 @@ export function TableEditor({
                     ? "color-mix(in oklab, var(--tf-accent) 15%, var(--tf-soft))"
                     : undefined,
               }}
-              onContextMenu={(e) =>
-                openCtxMenu(e, row.id, columns[0]?.id ?? "")
-              }
+              onContextMenu={(e) => {
+                const col = columns.find((c) => !isBlank(row, c, ri));
+                if (col) openCtxMenu(e, row.id, col.id);
+                else e.preventDefault();
+              }}
             >
               {ri + 1}
             </div>
 
             {/* Cells */}
-            {columns.map((col, ci) => (
-              <TableCell
-                key={col.id}
-                rowId={row.id}
-                colId={col.id}
-                label={`${col.name || colLabel(ci)}, nr ${ri + 1}`}
-                rowIndex={ri}
-                colIndex={ci}
-                width={col.width}
-                height={row.height}
-                isActive={
-                  single?.rowId === row.id && single?.colId === col.id
-                }
-                isSelected={cellKey(row.id, col.id) in selection}
-                isDisabled={data.isCellDisabled(row.id, col.id)}
-                isHovered={hoveredRowId === row.id}
-                color={data.getCellColor(row.id, col.id)}
-                emojis={data.getCellEmojis(row.id, col.id)}
-                topPicks={data.getCellTopPicks(row.id, col.id)}
-                handicap={data.getCellHandicap(row.id, col.id)}
-                trend={data.getCellTrend(row.id, col.id)}
-                isElite={data.isCellElite(row.id, col.id)}
-                isEliteTrainer={data.isCellEliteTrainer(row.id, col.id)}
-                onOpenMenu={openCtxMenu}
-              />
-            ))}
+            {columns.map((col, ci) =>
+              isBlank(row, col, ri) ? (
+                // Covers the row's divider too, so the race visibly ends.
+                // Cells draw only their right border, so a blank one draws
+                // it when the next race has a horse here — that race's left
+                // edge would be missing otherwise.
+                <div
+                  key={col.id}
+                  aria-hidden
+                  data-blank={`${ri}:${ci}`}
+                  className={[
+                    "relative z-[1] shrink-0 bg-card",
+                    ci + 1 < columns.length && !isBlank(row, columns[ci + 1], ri)
+                      ? "border-r border-border/60 print:border-r-0"
+                      : "",
+                  ].join(" ")}
+                  style={{ width: col.width, height: row.height }}
+                />
+              ) : (
+                <TableCell
+                  key={col.id}
+                  rowId={row.id}
+                  colId={col.id}
+                  label={`${col.name || colLabel(ci)}, nr ${ri + 1}`}
+                  rowIndex={ri}
+                  colIndex={ci}
+                  width={col.width}
+                  height={row.height}
+                  isActive={
+                    single?.rowId === row.id && single?.colId === col.id
+                  }
+                  isSelected={cellKey(row.id, col.id) in selection}
+                  isDisabled={data.isCellDisabled(row.id, col.id)}
+                  isHovered={hoveredRowId === row.id}
+                  color={data.getCellColor(row.id, col.id)}
+                  emojis={data.getCellEmojis(row.id, col.id)}
+                  topPicks={data.getCellTopPicks(row.id, col.id)}
+                  handicap={data.getCellHandicap(row.id, col.id)}
+                  trend={data.getCellTrend(row.id, col.id)}
+                  isElite={data.isCellElite(row.id, col.id)}
+                  isEliteTrainer={data.isCellEliteTrainer(row.id, col.id)}
+                  onOpenMenu={openCtxMenu}
+                />
+              ),
+            )}
           </div>
         ))}
 
         {/* ── Add row ── */}
-        {/* Only shown once a row has been deleted, to restore capacity back up to MAX_ROWS. */}
-        {rows.length < MAX_ROWS && (
+        {/* Only shown once a row has been deleted, to restore capacity back
+            up to MAX_ROWS — and never on a table from ATG. */}
+        {data.canAddRow && (
           <div className="flex w-max print:hidden">
             <div
               className="sticky left-0 z-20 shrink-0 bg-(--tf-soft) border-r border-(--tf-border)"

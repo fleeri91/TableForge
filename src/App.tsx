@@ -1,12 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
-import { Save, FolderOpen, FileText, RotateCcw, Sun, Moon, Trash2, Link, Trophy, ClipboardPaste } from 'lucide-react';
+import { Save, FolderOpen, FileText, RotateCcw, Sun, Moon, Trash2, Link, Trophy, ClipboardPaste, FileJson, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { TableEditor } from './components/TableEditor';
 import { RankingView } from './components/RankingView';
-import { matchesSaved } from './components/table/tableState';
+import { loadTable, matchesSaved } from './components/table/tableState';
 import { TABLE_TEMPLATES, type TableTemplate } from './config/templates';
 import { getGameTypeColor } from './config/gameTypes';
 import { decodeShare, encodeShare, readShareToken, shareUrl } from './lib/share';
+import { applyAtgUpdate, atgToTable, parseAtgGame, type AtgGame, type AtgResult } from './lib/atg';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -127,6 +128,16 @@ function hasWork(snapshot: Record<string, unknown> | null, template: TableTempla
   return Array.isArray(rows) && rows.length !== template.rows;
 }
 
+// Reads a game file the user picked. Anything that isn't JSON gets the same
+// message as JSON that isn't a game.
+async function readAtgFile(file: File): Promise<AtgResult<AtgGame>> {
+  try {
+    return parseAtgGame(JSON.parse(await file.text()));
+  } catch {
+    return { ok: false, error: 'Filen kunde inte läsas som en ATG-omgång.' };
+  }
+}
+
 function formatRelative(ts: number): string {
   const diff = Date.now() - ts;
   const min = 60_000, hr = 3_600_000, day = 86_400_000;
@@ -173,9 +184,12 @@ export function App() {
   const [ranking, setRanking] = useState<{ tableKey: string; snapshot: Record<string, unknown> | null } | null>(null);
   const [started, setStarted] = useState(boot.session !== null);
   const [sharedSnapshot, setSharedSnapshot] = useState<Record<string, unknown> | null>(null);
+  // The save name an ATG import suggests, for the table stored under `key`.
+  const [atgName, setAtgName] = useState<{ key: string; name: string } | null>(null);
   const [sharePending, setSharePending] = useState(() => readShareToken() !== null);
   const [shareError, setShareError] = useState(false);
   const snapshotRef = useRef<Record<string, unknown> | null>(null);
+  const atgUpdateInput = useRef<HTMLInputElement>(null);
 
   // Open a shared table from the URL fragment — on first load, and again if
   // another share link is pasted into the same tab (only the hash changes,
@@ -308,6 +322,7 @@ export function App() {
           }}
           onOpenSave={loadSave}
           onDeleteSave={askDeleteSave}
+          onImportAtg={importAtgFile}
         />
         {overlays}
       </>
@@ -354,6 +369,60 @@ export function App() {
       history.replaceState(null, '', window.location.pathname + window.location.search);
   }
 
+  // Opens a board built from an ATG game file, as that game type's working
+  // copy — as if the game type had been picked and set up by hand.
+  async function importAtgFile(file: File) {
+    const read = await readAtgFile(file);
+    const built = read.ok ? atgToTable(read.value) : read;
+    if (!built.ok) {
+      toast.error(built.error);
+      return;
+    }
+    const { template: t, state, suggestedName } = built.value;
+    const key = draftKeyForTemplate(t.id);
+    try {
+      localStorage.setItem(key, JSON.stringify(state));
+    } catch {
+      toast.error('Det gick inte att spara — är lagringen full?');
+      return;
+    }
+    clearShareHash();
+    setAtgName({ key, name: suggestedName });
+    setActiveTemplate(t);
+    setActiveSlot({ kind: 'draft', templateId: t.id });
+    setStarted(true);
+    setResetCount(c => c + 1);
+  }
+
+  // Applies a newer ATG file for the same round to the open table, keeping
+  // the user's marks. The editor is remounted with the result, as when
+  // loading a save: the new editor reads it during render, before the old
+  // one's unmount flush writes its stale copy, and its own debounced save
+  // then puts the new table back.
+  async function updateFromAtgFile(file: File) {
+    const read = await readAtgFile(file);
+    const updated = read.ok
+      ? applyAtgUpdate(loadTable(snapshotRef.current, template), read.value, template.id)
+      : read;
+    if (!updated.ok) {
+      toast.error(updated.error);
+      return;
+    }
+    const { state, summary } = updated.value;
+    if (activeSlot.kind === 'shared') {
+      setSharedSnapshot(state as unknown as Record<string, unknown>);
+    } else {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(state));
+      } catch {
+        toast.error('Det gick inte att spara — är lagringen full?');
+        return;
+      }
+    }
+    setResetCount(c => c + 1);
+    toast.success(summary);
+  }
+
   async function shareTable() {
     if (!snapshotRef.current) return;
     try {
@@ -372,6 +441,7 @@ export function App() {
   }
 
   function defaultName() {
+    if (atgName?.key === storageKey) return atgName.name;
     return `${template.label} — ${new Date().toLocaleDateString('sv-SE')}`;
   }
 
@@ -687,6 +757,28 @@ export function App() {
               Importera färger
             </Button>
 
+            <Button
+              variant="outline"
+              className="h-9 sm:h-8 shrink-0"
+              disabled={showRanking}
+              onClick={() => atgUpdateInput.current?.click()}
+            >
+              <RefreshCw />
+              Uppdatera från ATG
+            </Button>
+            <input
+              ref={atgUpdateInput}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={e => {
+                const file = e.target.files?.[0];
+                // Cleared so picking the same file again still fires.
+                e.target.value = '';
+                if (file) updateFromAtgFile(file);
+              }}
+            />
+
             <Badge variant="outline" className="hidden lg:inline-flex ml-1 text-muted-foreground font-normal shrink-0">
               Tryck på en cell för alternativ
             </Badge>
@@ -841,14 +933,17 @@ function Brand({ large = false }: { large?: boolean }) {
 }
 
 function StartupScreen({
-  savedTables, shareError, onChoose, onOpenSave, onDeleteSave,
+  savedTables, shareError, onChoose, onOpenSave, onDeleteSave, onImportAtg,
 }: {
   savedTables: SavedTable[];
   shareError: boolean;
   onChoose: (template: TableTemplate) => void;
   onOpenSave: (entry: SavedTable) => void;
   onDeleteSave: (entry: SavedTable) => void;
+  onImportAtg: (file: File) => void;
 }) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
   const recentSaves = [...savedTables].sort((a, b) => b.savedAt - a.savedAt);
 
   return (
@@ -881,6 +976,52 @@ function StartupScreen({
             </button>
           ))}
         </div>
+      </div>
+
+      {/* ATG import — a button, and a drop target for the same file. */}
+      <div
+        className="flex flex-col items-center gap-3 w-full max-w-md animate-in fade-in duration-500 delay-200 fill-mode-both"
+        onDragOver={e => {
+          if (!e.dataTransfer.types.includes('Files')) return;
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={e => {
+          e.preventDefault();
+          setDragging(false);
+          const file = e.dataTransfer.files[0];
+          if (file) onImportAtg(file);
+        }}
+      >
+        <div className="flex items-center gap-3 w-full">
+          <Separator className="flex-1" />
+          <span className="text-xs text-muted-foreground font-medium shrink-0">eller</span>
+          <Separator className="flex-1" />
+        </div>
+        <Button
+          variant="outline"
+          className={[
+            'w-full h-11 border-dashed',
+            dragging ? 'border-primary bg-accent' : '',
+          ].join(' ')}
+          onClick={() => fileInput.current?.click()}
+        >
+          <FileJson />
+          {dragging ? 'Släpp filen här' : 'Importera från ATG (.json)'}
+        </Button>
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".json,application/json"
+          className="hidden"
+          onChange={e => {
+            const file = e.target.files?.[0];
+            // Cleared so picking the same file again still fires.
+            e.target.value = '';
+            if (file) onImportAtg(file);
+          }}
+        />
       </div>
 
       {recentSaves.length > 0 && (

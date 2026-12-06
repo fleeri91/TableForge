@@ -92,6 +92,25 @@ describe("share links", () => {
     expect(Object.keys(decoded.snapshot.cellColors as object)).toHaveLength(1);
   });
 
+  it("carries the round id through a share link", async () => {
+    const decoded = await decodeShare(
+      await encodeShare("v86", { ...SNAPSHOT, atgGameId: "V86_x" }),
+    );
+    expect(decoded.snapshot.atgGameId).toBe("V86_x");
+  });
+
+  it("carries each race's start numbers through a share link", async () => {
+    const columns = SNAPSHOT.columns.map((c, i) =>
+      i === 0 ? { ...c, starters: [1, 2] } : c,
+    );
+    const decoded = await decodeShare(
+      await encodeShare("v75", { ...SNAPSHOT, columns }),
+    );
+    const cols = decoded.snapshot.columns as { starters?: number[] }[];
+    expect(cols[0].starters).toEqual([1, 2]);
+    expect("starters" in cols[1]).toBe(false);
+  });
+
   it("keeps links short", async () => {
     expect((await encodeShare("v75", SNAPSHOT)).length).toBeLessThan(300);
   });

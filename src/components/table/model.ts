@@ -20,6 +20,10 @@ export interface Column {
   width: number;
   distance: Distance;
   startMethod: StartMethod;
+  // The start numbers in this race, from an ATG file. Numbers not listed
+  // have no horse and are left out of the ranking. Absent for races set up
+  // by hand.
+  starters?: number[];
 }
 
 export interface Row {
@@ -94,6 +98,15 @@ export const OLD_ROW_H = 36;
 
 export function makeRow(height = ROW_H): Row {
   return { id: uid(), height };
+}
+
+// Whether a race from an ATG file has no horse with this start number.
+// Races set up by hand never do: every row is a horse.
+export function hasNoHorse(
+  col: { starters?: number[] },
+  startNumber: number,
+): boolean {
+  return col.starters !== undefined && !col.starters.includes(startNumber);
 }
 
 export function cellKey(rowId: string, colId: string) {

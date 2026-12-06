@@ -82,6 +82,20 @@ describe("loadTable", () => {
   });
 });
 
+describe("loadTable round id", () => {
+  it("keeps the round id from a save", () => {
+    expect(loadTable({ atgGameId: "V86_x" }, V75).atgGameId).toBe("V86_x");
+  });
+
+  it("has no round id key for tables without one", () => {
+    expect("atgGameId" in loadTable(null, V75)).toBe(false);
+  });
+
+  it("ignores a non-string round id", () => {
+    expect("atgGameId" in loadTable({ atgGameId: 5 }, V75)).toBe(false);
+  });
+});
+
 describe("matchesSaved", () => {
   // A save from before the size, color and top-pick migrations.
   const oldSave = {
@@ -109,5 +123,17 @@ describe("matchesSaved", () => {
   it("treats a missing or corrupt save as changed", () => {
     expect(matchesSaved(live(), null, V75)).toBe(false);
     expect(matchesSaved(live(), "{not json", V75)).toBe(false);
+  });
+});
+
+describe("loadTable starters", () => {
+  it("keeps a race's start numbers", () => {
+    const t = loadTable({ columns: [column({ starters: [1, 2, 3] })] }, V75);
+    expect(t.columns[0].starters).toEqual([1, 2, 3]);
+  });
+
+  it("drops start numbers that aren't a list of numbers", () => {
+    const t = loadTable({ columns: [column({ starters: "1-3" })] }, V75);
+    expect("starters" in t.columns[0]).toBe(false);
   });
 });

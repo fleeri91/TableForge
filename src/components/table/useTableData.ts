@@ -35,6 +35,8 @@ export function useTableData(initial: TableState) {
   const [cellEliteTrainer, setCellEliteTrainer] = useState(
     initial.cellEliteTrainer,
   );
+  // Never set here: an ATG update remounts the editor with a new table.
+  const [atgGameId] = useState(initial.atgGameId);
 
   const state: TableState = {
     columns,
@@ -47,6 +49,7 @@ export function useTableData(initial: TableState) {
     cellTrends,
     cellElite,
     cellEliteTrainer,
+    ...(atgGameId !== undefined ? { atgGameId } : {}),
   };
 
   // ── Cell accessors ────────────────────────────────────────────────────────
@@ -264,16 +267,25 @@ export function useTableData(initial: TableState) {
   // Rows cap at MAX_ROWS (the largest a template ever starts with) — adding
   // is only ever "restoring" capacity freed up by a previous delete.
 
-  const addRow = () =>
+  // A table from an ATG file has exactly the round's start numbers, so no
+  // rows can be added to it either.
+  const canAddRow = atgGameId === undefined && rows.length < MAX_ROWS;
+  const addRow = () => {
+    if (!canAddRow) return;
     setRows((prev) => (prev.length >= MAX_ROWS ? prev : [...prev, makeRow()]));
+  };
 
   // Start numbers come from row position, so only the bottom row can be
   // deleted — removing a middle row would shift every later horse's marks
   // onto the wrong number. A deleted row's cell data stays keyed by its id,
   // so undo only has to put the row itself back at the end. Returns whether
   // the row was deleted.
+  // A table from an ATG file has exactly the round's start numbers, so its
+  // rows can't be deleted.
   const canDeleteRow = (rowId: string) =>
-    rows.length > 1 && rows[rows.length - 1].id === rowId;
+    atgGameId === undefined &&
+    rows.length > 1 &&
+    rows[rows.length - 1].id === rowId;
   const deleteRow = (rowId: string) => {
     if (!canDeleteRow(rowId)) return false;
     const index = rows.length - 1;
@@ -325,6 +337,7 @@ export function useTableData(initial: TableState) {
     setColumnDistance,
     setColumnStartMethod,
     importRanks,
+    canAddRow,
     addRow,
     canDeleteRow,
     deleteRow,

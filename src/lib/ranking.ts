@@ -1,4 +1,5 @@
 import { BLUE, GREEN, RED, YELLOW } from "../config/cellColors";
+import { hasNoHorse } from "../components/table/model";
 
 // ── Race ranking ────────────────────────────────────────────────────────────
 // Scores every horse (row) in each race (column) from what's been marked in
@@ -23,6 +24,8 @@ interface RankingSnapshot {
     name: string;
     distance: string;
     startMethod: string;
+    // Start numbers with a horse, for races from an ATG file.
+    starters?: number[];
   }[];
   rows?: { id: string }[];
   cellColors?: Record<string, string>;
@@ -82,6 +85,9 @@ export function rankRaces(
       // "Marked" rather than points > 0, so a horse marked only red still
       // gets a place (at 0 points) above the ones nobody has looked at.
       const marked = emojis.length > 0 || color !== null || elite || eliteTrainer;
+      // A number with no horse in an ATG race is left out, unless the user
+      // has put something on it anyway.
+      if (hasNoHorse(col, ri + 1) && !marked) return;
       horses.push({
         number: ri + 1,
         points,

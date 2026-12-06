@@ -35,6 +35,9 @@ export interface TableState {
   cellElite: Record<string, boolean>;
   // Cells whose start has an elite (star) trainer.
   cellEliteTrainer: Record<string, boolean>;
+  // The ATG round the table was imported from or last updated with. Always
+  // last, and left out when there is none, so saved JSON stays comparable.
+  atgGameId?: string;
 }
 
 export function loadSaved(key: string) {
@@ -47,6 +50,9 @@ export function loadSaved(key: string) {
     return null;
   }
 }
+
+const isNumberList = (v: unknown): v is number[] =>
+  Array.isArray(v) && v.every((n) => typeof n === "number");
 
 // Builds a table from a save or share link, migrating whatever older
 // versions stored differently — or a fresh one of the template if there's
@@ -63,11 +69,12 @@ export function loadTable(
       ? // Older saves may predate the distance/startMethod fields, and a
         // share link may carry values this version doesn't know — default
         // them.
-        savedColumns.map((c) => ({
+        savedColumns.map(({ starters, ...c }) => ({
           ...c,
           width: c.width === OLD_COL_W ? COL_W : c.width,
           distance: isDistance(c.distance) ? c.distance : "M",
           startMethod: isStartMethod(c.startMethod) ? c.startMethod : "A",
+          ...(isNumberList(starters) ? { starters } : {}),
         }))
       : Array.from({ length: template.columns }, (_, i): Column => ({
           id: uid(),
@@ -101,6 +108,9 @@ export function loadTable(
     cellTrends: (saved?.cellTrends as Record<string, Trend>) ?? {},
     cellElite: (saved?.cellElite as Record<string, boolean>) ?? {},
     cellEliteTrainer: (saved?.cellEliteTrainer as Record<string, boolean>) ?? {},
+    ...(typeof saved?.atgGameId === "string"
+      ? { atgGameId: saved.atgGameId }
+      : {}),
   };
 }
 

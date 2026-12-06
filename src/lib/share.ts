@@ -17,8 +17,8 @@ interface WireTable {
   v: 1;
   // Template id
   t: string;
-  // Columns: [name, width, distance, startMethod]
-  c: [string, number, string, string][];
+  // Columns: [name, width, distance, startMethod, starters?]
+  c: [string, number, string, string, number[]?][];
   // Row heights
   r: number[];
   // Cell colors: palette index, or the raw value if it isn't in the palette
@@ -37,6 +37,8 @@ interface WireTable {
   s?: string[];
   // Elite trainer cells
   a?: string[];
+  // ATG round id
+  g?: string;
 }
 
 export interface SharedTable {
@@ -68,7 +70,14 @@ async function pipe(
 }
 
 type Snapshot = {
-  columns?: { id: string; name: string; width: number; distance: string; startMethod: string }[];
+  columns?: {
+    id: string;
+    name: string;
+    width: number;
+    distance: string;
+    startMethod: string;
+    starters?: number[];
+  }[];
   rows?: { id: string; height: number }[];
   cellColors?: Record<string, string>;
   cellEmojis?: Record<string, string[]>;
@@ -78,6 +87,7 @@ type Snapshot = {
   cellTrends?: Record<string, "up" | "down">;
   cellElite?: Record<string, boolean>;
   cellEliteTrainer?: Record<string, boolean>;
+  atgGameId?: string;
 };
 
 function toWire(templateId: string, snap: Snapshot): WireTable {
@@ -122,7 +132,11 @@ function toWire(templateId: string, snap: Snapshot): WireTable {
   return {
     v: 1,
     t: templateId,
-    c: columns.map((c) => [c.name, c.width, c.distance, c.startMethod]),
+    c: columns.map((c) =>
+      c.starters
+        ? [c.name, c.width, c.distance, c.startMethod, c.starters]
+        : [c.name, c.width, c.distance, c.startMethod],
+    ),
     r: rows.map((r) => r.height),
     k: remap(snap.cellColors, (v) => {
       const i = SHARE_COLOR_ORDER.indexOf(v);
@@ -135,6 +149,7 @@ function toWire(templateId: string, snap: Snapshot): WireTable {
     u: remap(snap.cellTrends, (v) => (v === "up" ? 1 : 0)),
     s: flagged(snap.cellElite),
     a: flagged(snap.cellEliteTrainer),
+    g: snap.atgGameId,
   };
 }
 
@@ -142,8 +157,9 @@ function fromWire(w: WireTable): SharedTable {
   if (w.v !== 1 || typeof w.t !== "string" || !Array.isArray(w.c) || !Array.isArray(w.r))
     throw new Error("Unsupported share format");
 
-  const columns = w.c.map(([name, width, distance, startMethod]) => ({
+  const columns = w.c.map(([name, width, distance, startMethod, starters]) => ({
     id: crypto.randomUUID(), name, width, distance, startMethod,
+    ...(Array.isArray(starters) ? { starters } : {}),
   }));
   const rows = w.r.map((height) => ({ id: crypto.randomUUID(), height }));
 
@@ -197,6 +213,7 @@ function fromWire(w: WireTable): SharedTable {
       cellTrends: remap(w.u, (v) => (v === 1 ? "up" : "down")),
       cellElite: flags(w.s),
       cellEliteTrainer: flags(w.a),
+      ...(typeof w.g === "string" ? { atgGameId: w.g } : {}),
     },
   };
 }

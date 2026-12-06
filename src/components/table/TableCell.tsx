@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { Star } from "lucide-react";
-import type { Handicap, Trend } from "./model";
+import { MAX_ROWS, type Handicap, type Trend } from "./model";
 
 interface TableCellProps {
   rowId: string;
@@ -87,11 +87,17 @@ export const TableCell = memo(function TableCell({
     if (!move) return;
     e.preventDefault();
     const table = e.currentTarget.closest("[data-table-grid]");
-    table
-      ?.querySelector<HTMLElement>(
-        `[data-cell="${rowIndex + move[0]}:${colIndex + move[1]}"]`,
-      )
-      ?.focus();
+    // Blank cells (no horse) aren't cells, so keep going past them. No row
+    // or column runs longer than MAX_ROWS.
+    for (let i = 1; i < MAX_ROWS; i++) {
+      const next = table?.querySelector<HTMLElement>(
+        `[data-cell="${rowIndex + move[0] * i}:${colIndex + move[1] * i}"]`,
+      );
+      if (next) {
+        next.focus();
+        return;
+      }
+    }
   };
 
   return (

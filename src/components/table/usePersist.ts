@@ -39,6 +39,11 @@ export function usePersist(
     }
   }, [storageKey]);
 
+  // Whether an edit is waiting on the debounce. Only then does closing the
+  // table write it: an idle editor must not write its copy back over newer
+  // data put under the same key (an ATG update, or reopening a save).
+  const pending = useRef(false);
+
   // Kept in a ref so a new callback each render doesn't restart the debounce.
   const onSettleRef = useRef(onSettle);
   useEffect(() => {
@@ -46,7 +51,9 @@ export function usePersist(
   });
 
   useEffect(() => {
+    pending.current = true;
     const timeout = window.setTimeout(() => {
+      pending.current = false;
       persist();
       onSettleRef.current?.(latestSnapshotRef.current);
     }, PERSIST_DEBOUNCE_MS);
@@ -63,9 +70,15 @@ export function usePersist(
     state.cellTrends,
     state.cellElite,
     state.cellEliteTrainer,
+    state.atgGameId,
   ]);
 
-  useEffect(() => () => persist(), [persist]);
+  useEffect(
+    () => () => {
+      if (pending.current) persist();
+    },
+    [persist],
+  );
 }
 
 const PERSIST_DEBOUNCE_MS = 400;

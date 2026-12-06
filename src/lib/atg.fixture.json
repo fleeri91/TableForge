@@ -1,0 +1,406 @@
+{
+ "id": "V86_2026-12-09_40_1",
+ "type": "V86",
+ "races": [
+  {
+   "date": "2026-12-09",
+   "distance": 2140,
+   "startMethod": "volte",
+   "track": {
+    "name": "Jägersro"
+   },
+   "starts": [
+    {
+     "number": 1,
+     "distance": 2140
+    },
+    {
+     "number": 2,
+     "distance": 2140
+    },
+    {
+     "number": 3,
+     "distance": 2140
+    },
+    {
+     "number": 4,
+     "distance": 2140
+    },
+    {
+     "number": 5,
+     "distance": 2160
+    },
+    {
+     "number": 6,
+     "distance": 2160
+    },
+    {
+     "number": 7,
+     "distance": 2160
+    },
+    {
+     "number": 8,
+     "distance": 2160
+    },
+    {
+     "number": 9,
+     "distance": 2160
+    }
+   ]
+  },
+  {
+   "date": "2026-12-09",
+   "distance": 2140,
+   "startMethod": "auto",
+   "track": {
+    "name": "Solvalla"
+   },
+   "starts": [
+    {
+     "number": 1,
+     "distance": 2140
+    },
+    {
+     "number": 2,
+     "distance": 2140
+    },
+    {
+     "number": 3,
+     "distance": 2140
+    },
+    {
+     "number": 4,
+     "distance": 2140
+    },
+    {
+     "number": 5,
+     "distance": 2140
+    },
+    {
+     "number": 6,
+     "distance": 2140
+    },
+    {
+     "number": 7,
+     "distance": 2140
+    },
+    {
+     "number": 8,
+     "distance": 2140
+    },
+    {
+     "number": 9,
+     "distance": 2140
+    }
+   ]
+  },
+  {
+   "date": "2026-12-09",
+   "distance": 2140,
+   "startMethod": "auto",
+   "track": {
+    "name": "Jägersro"
+   },
+   "starts": [
+    {
+     "number": 1,
+     "distance": 2140
+    },
+    {
+     "number": 2,
+     "distance": 2140
+    },
+    {
+     "number": 3,
+     "distance": 2140
+    },
+    {
+     "number": 4,
+     "distance": 2140
+    },
+    {
+     "number": 5,
+     "distance": 2140
+    },
+    {
+     "number": 6,
+     "distance": 2140
+    },
+    {
+     "number": 7,
+     "distance": 2140
+    },
+    {
+     "number": 8,
+     "distance": 2140
+    }
+   ]
+  },
+  {
+   "date": "2026-12-09",
+   "distance": 2140,
+   "startMethod": "auto",
+   "track": {
+    "name": "Solvalla"
+   },
+   "starts": [
+    {
+     "number": 1,
+     "distance": 2140
+    },
+    {
+     "number": 2,
+     "distance": 2140
+    },
+    {
+     "number": 3,
+     "distance": 2140
+    },
+    {
+     "number": 4,
+     "distance": 2140
+    },
+    {
+     "number": 5,
+     "distance": 2140
+    },
+    {
+     "number": 6,
+     "distance": 2140
+    },
+    {
+     "number": 7,
+     "distance": 2140
+    },
+    {
+     "number": 8,
+     "distance": 2140
+    },
+    {
+     "number": 9,
+     "distance": 2140
+    },
+    {
+     "number": 10,
+     "distance": 2140
+    },
+    {
+     "number": 11,
+     "distance": 2140
+    },
+    {
+     "number": 12,
+     "distance": 2140
+    }
+   ]
+  },
+  {
+   "date": "2026-12-09",
+   "distance": 2640,
+   "startMethod": "auto",
+   "track": {
+    "name": "Jägersro"
+   },
+   "starts": [
+    {
+     "number": 1,
+     "distance": 2640
+    },
+    {
+     "number": 2,
+     "distance": 2640
+    },
+    {
+     "number": 3,
+     "distance": 2640
+    },
+    {
+     "number": 4,
+     "distance": 2640
+    },
+    {
+     "number": 5,
+     "distance": 2640
+    },
+    {
+     "number": 6,
+     "distance": 2640
+    },
+    {
+     "number": 7,
+     "distance": 2640
+    },
+    {
+     "number": 8,
+     "distance": 2640
+    },
+    {
+     "number": 9,
+     "distance": 2640
+    },
+    {
+     "number": 10,
+     "distance": 2640
+    },
+    {
+     "number": 11,
+     "distance": 2640
+    },
+    {
+     "number": 12,
+     "distance": 2640
+    }
+   ]
+  },
+  {
+   "date": "2026-12-09",
+   "distance": 2140,
+   "startMethod": "auto",
+   "track": {
+    "name": "Solvalla"
+   },
+   "starts": [
+    {
+     "number": 1,
+     "distance": 2140
+    },
+    {
+     "number": 2,
+     "distance": 2140
+    },
+    {
+     "number": 3,
+     "distance": 2140
+    },
+    {
+     "number": 4,
+     "distance": 2140
+    },
+    {
+     "number": 5,
+     "distance": 2140
+    },
+    {
+     "number": 6,
+     "distance": 2140
+    },
+    {
+     "number": 7,
+     "distance": 2140
+    },
+    {
+     "number": 8,
+     "distance": 2140
+    },
+    {
+     "number": 9,
+     "distance": 2140
+    }
+   ]
+  },
+  {
+   "date": "2026-12-09",
+   "distance": 1640,
+   "startMethod": "auto",
+   "track": {
+    "name": "Jägersro"
+   },
+   "starts": [
+    {
+     "number": 1,
+     "distance": 1640
+    },
+    {
+     "number": 2,
+     "distance": 1640
+    },
+    {
+     "number": 3,
+     "distance": 1640
+    },
+    {
+     "number": 4,
+     "distance": 1640
+    },
+    {
+     "number": 5,
+     "distance": 1640
+    },
+    {
+     "number": 6,
+     "distance": 1640
+    },
+    {
+     "number": 7,
+     "distance": 1640
+    },
+    {
+     "number": 8,
+     "distance": 1640
+    },
+    {
+     "number": 9,
+     "distance": 1640
+    },
+    {
+     "number": 10,
+     "distance": 1640
+    },
+    {
+     "number": 11,
+     "distance": 1640
+    }
+   ]
+  },
+  {
+   "date": "2026-12-09",
+   "distance": 1640,
+   "startMethod": "auto",
+   "track": {
+    "name": "Solvalla"
+   },
+   "starts": [
+    {
+     "number": 1,
+     "distance": 1640
+    },
+    {
+     "number": 2,
+     "distance": 1640
+    },
+    {
+     "number": 3,
+     "distance": 1640
+    },
+    {
+     "number": 4,
+     "distance": 1640
+    },
+    {
+     "number": 5,
+     "distance": 1640
+    },
+    {
+     "number": 6,
+     "distance": 1640
+    },
+    {
+     "number": 7,
+     "distance": 1640
+    },
+    {
+     "number": 8,
+     "distance": 1640
+    },
+    {
+     "number": 9,
+     "distance": 1640
+    },
+    {
+     "number": 10,
+     "distance": 1640
+    }
+   ]
+  }
+ ]
+}

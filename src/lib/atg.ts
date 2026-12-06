@@ -1,0 +1,317 @@
+import type { Distance } from "../config/distances";
+import type { StartMethod } from "../config/startMethods";
+import { TABLE_TEMPLATES, type TableTemplate } from "../config/templates";
+import {
+  cellKey,
+  COL_W,
+  makeRow,
+  MAX_ROWS,
+  uid,
+  type Column,
+  type Handicap,
+} from "../components/table/model";
+import type { TableState } from "../components/table/tableState";
+
+// ── ATG import ──────────────────────────────────────────────────────────────
+// Reads a game file from ATG's racinginfo API (downloaded by the user, never
+// fetched here) and turns it into a board, or merges a newer one into an
+// existing board.
+
+export interface AtgStart {
+  number: number;
+  distance: number;
+  scratched: boolean;
+}
+
+export interface AtgRace {
+  date: string;
+  track: string;
+  distance: number;
+  startMethod: StartMethod;
+  // Sorted by number.
+  starts: AtgStart[];
+}
+
+export interface AtgGame {
+  id: string;
+  type: string;
+  // The app's template for this game type.
+  templateId: string;
+  races: AtgRace[];
+}
+
+export type AtgResult<T> = { ok: true; value: T } | { ok: false; error: string };
+
+// ATG game types the app has a template for.
+const SUPPORTED_TYPES = ["V75", "V86", "GS75", "V64", "V5", "V4"];
+
+const START_METHODS: Record<string, StartMethod> = { auto: "A", volte: "V" };
+
+const NOT_A_GAME = "Filen kunde inte läsas som en ATG-omgång.";
+
+const fail = (error: string): { ok: false; error: string } => ({ ok: false, error });
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+const isNumber = (v: unknown): v is number =>
+  typeof v === "number" && Number.isFinite(v);
+
+function parseStart(s: unknown): AtgStart | null {
+  if (!isObject(s) || !isNumber(s.number) || !isNumber(s.distance)) return null;
+  return { number: s.number, distance: s.distance, scratched: s.scratched === true };
+}
+
+function parseRace(r: unknown): AtgRace | null {
+  if (!isObject(r) || typeof r.date !== "string" || !isNumber(r.distance)) return null;
+  const track = isObject(r.track) ? r.track.name : undefined;
+  const startMethod =
+    typeof r.startMethod === "string" ? START_METHODS[r.startMethod] : undefined;
+  if (typeof track !== "string" || !startMethod || !Array.isArray(r.starts))
+    return null;
+  const starts = r.starts.map(parseStart);
+  if (starts.some((s) => s === null)) return null;
+  return {
+    date: r.date,
+    track,
+    distance: r.distance,
+    startMethod,
+    starts: (starts as AtgStart[]).sort((a, b) => a.number - b.number),
+  };
+}
+
+export function parseAtgGame(json: unknown): AtgResult<AtgGame> {
+  if (
+    !isObject(json) ||
+    typeof json.id !== "string" ||
+    typeof json.type !== "string" ||
+    !Array.isArray(json.races) ||
+    json.races.length === 0
+  )
+    return fail(NOT_A_GAME);
+  const races = json.races.map(parseRace);
+  if (races.some((r) => r === null)) return fail(NOT_A_GAME);
+  if (!SUPPORTED_TYPES.includes(json.type))
+    return fail(`Spelformen ${json.type} stöds inte.`);
+  return {
+    ok: true,
+    value: {
+      id: json.id,
+      type: json.type,
+      templateId: json.type.toLowerCase(),
+      races: races as AtgRace[],
+    },
+  };
+}
+
+// ── Building a table ────────────────────────────────────────────────────────
+
+/** Distance class by nearest class, so odd distances (1609, 2100) still fit. */
+export function distanceClass(metres: number): Distance {
+  if (metres < 1900) return "S";
+  if (metres < 2400) return "M";
+  if (metres < 2900) return "L";
+  return "ST";
+}
+
+// The facts ATG owns for one race, by start number: where the handicap
+// steps are, and which horses are scratched. Numbers with no horse are left
+// alone, so their cells stay empty.
+function raceFacts(race: AtgRace) {
+  const handicaps = new Map<number, Handicap>();
+  race.starts.forEach((start, i) => {
+    const next = race.starts[i + 1];
+    // A step back marks the end of a group: the badge sits under its last
+    // horse, saying how far behind the next group starts.
+    if (next && next.distance > start.distance)
+      handicaps.set(start.number, {
+        meters: next.distance - race.distance,
+        position: "below",
+      });
+  });
+  const struken = new Set(
+    race.starts.filter((s) => s.scratched).map((s) => s.number),
+  );
+  return { handicaps, struken };
+}
+
+function templateFor(game: AtgGame): AtgResult<TableTemplate> {
+  const template = TABLE_TEMPLATES.find((t) => t.id === game.templateId);
+  if (!template) return fail(`Spelformen ${game.type} stöds inte.`);
+  if (game.races.length !== template.columns)
+    return fail(
+      `Filen har ${game.races.length} lopp, men ${template.label} har ${template.columns}.`,
+    );
+  return { ok: true, value: template };
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+
+// "V86 9 dec Jägersro/Solvalla": game type, first race's date, tracks in
+// race order.
+function suggestName(game: AtgGame): string {
+  const [, month, day] = game.races[0].date.split("-").map(Number);
+  const tracks = [...new Set(game.races.map((r) => r.track))].join("/");
+  return `${game.type} ${day} ${MONTHS[month - 1]} ${tracks}`;
+}
+
+export function atgToTable(
+  game: AtgGame,
+): AtgResult<{ template: TableTemplate; state: TableState; suggestedName: string }> {
+  const found = templateFor(game);
+  if (!found.ok) return found;
+  const template = found.value;
+
+  const largestField = Math.max(
+    ...game.races.flatMap((r) => r.starts.map((s) => s.number)),
+  );
+  const rows = Array.from({ length: Math.min(MAX_ROWS, largestField) }, () =>
+    makeRow(),
+  );
+  const columns: Column[] = game.races.map((race, i) => ({
+    id: uid(),
+    name: `${template.columnPrefix}:${i + 1}`,
+    width: COL_W,
+    distance: distanceClass(race.distance),
+    startMethod: race.startMethod,
+    starters: race.starts.map((s) => s.number),
+  }));
+
+  const cellHandicaps: TableState["cellHandicaps"] = {};
+  const cellDisabled: TableState["cellDisabled"] = {};
+  game.races.forEach((race, ci) => {
+    const { handicaps, struken } = raceFacts(race);
+    rows.forEach((row, ri) => {
+      const key = cellKey(row.id, columns[ci].id);
+      const handicap = handicaps.get(ri + 1);
+      if (handicap) cellHandicaps[key] = handicap;
+      if (struken.has(ri + 1)) cellDisabled[key] = true;
+    });
+  });
+
+  return {
+    ok: true,
+    value: {
+      template,
+      suggestedName: suggestName(game),
+      state: {
+        columns,
+        rows,
+        cellColors: {},
+        cellEmojis: {},
+        cellDisabled,
+        cellHandicaps,
+        columnTopPicks: {},
+        cellTrends: {},
+        cellElite: {},
+        cellEliteTrainer: {},
+        atgGameId: game.id,
+      },
+    },
+  };
+}
+
+// ── Updating a table ────────────────────────────────────────────────────────
+
+const count = (n: number, text: string) => (n > 0 ? [`${n} ${text}`] : []);
+
+// Applies a newer file for the same round. ATG's facts win: each race's
+// distance and start method, and all handicaps. Scratched starts are only
+// added — a horse the user marked "Struken" themselves stays marked. The
+// user's own marks, the rows and the column names are never touched.
+export function applyAtgUpdate(
+  state: TableState,
+  game: AtgGame,
+  templateId: string,
+): AtgResult<{ state: TableState; summary: string }> {
+  if (state.atgGameId !== undefined && state.atgGameId !== game.id)
+    return fail("Filen gäller en annan omgång.");
+  if (game.templateId !== templateId) {
+    const label = TABLE_TEMPLATES.find((t) => t.id === templateId)?.label ?? templateId;
+    return fail(`Filen gäller ${game.type}, men tabellen är ${label}.`);
+  }
+  const found = templateFor(game);
+  if (!found.ok) return found;
+  if (state.columns.length !== game.races.length)
+    return fail(
+      `Filen har ${game.races.length} lopp, men tabellen har ${state.columns.length}.`,
+    );
+
+  const cellHandicaps: TableState["cellHandicaps"] = {};
+  const cellDisabled = { ...state.cellDisabled };
+  const newlyStruken: string[] = [];
+  let toVolt = 0;
+  let toAuto = 0;
+  let newDistance = 0;
+  let newHandicaps = 0;
+
+  const columns = state.columns.map((col, ci) => {
+    const race = game.races[ci];
+    const distance = distanceClass(race.distance);
+    if (distance !== col.distance) newDistance++;
+    if (race.startMethod !== col.startMethod) {
+      if (race.startMethod === "V") toVolt++;
+      else toAuto++;
+    }
+
+    const { handicaps } = raceFacts(race);
+    let handicapsChanged = false;
+    state.rows.forEach((row, ri) => {
+      const key = cellKey(row.id, col.id);
+      const handicap = handicaps.get(ri + 1);
+      if (handicap) cellHandicaps[key] = handicap;
+      const old = state.cellHandicaps[key];
+      if (old?.meters !== handicap?.meters || old?.position !== handicap?.position)
+        handicapsChanged = true;
+    });
+    if (handicapsChanged) newHandicaps++;
+
+    for (const start of race.starts) {
+      const row = state.rows[start.number - 1];
+      if (!start.scratched || !row) continue;
+      const key = cellKey(row.id, col.id);
+      if (cellDisabled[key]) continue;
+      cellDisabled[key] = true;
+      newlyStruken.push(`${col.name} nr ${start.number}`);
+    }
+
+    const { starters: _old, ...rest } = col;
+    return {
+      ...rest,
+      distance,
+      startMethod: race.startMethod,
+      starters: race.starts.map((s) => s.number),
+    };
+  });
+
+  const parts = [
+    ...(newlyStruken.length > 0
+      ? [`${newlyStruken.length} nya strukna (${newlyStruken.join(", ")})`]
+      : []),
+    ...count(toVolt, "lopp ändrat till volt"),
+    ...count(toAuto, "lopp ändrat till auto"),
+    ...count(newDistance, "lopp med ny distans"),
+    ...(newHandicaps > 0 ? [`nya tillägg i ${newHandicaps} lopp`] : []),
+  ];
+
+  return {
+    ok: true,
+    value: {
+      summary: parts.length > 0 ? parts.join(" · ") : "Inga ändringar",
+      state: {
+        columns,
+        rows: state.rows,
+        cellColors: state.cellColors,
+        cellEmojis: state.cellEmojis,
+        cellDisabled,
+        cellHandicaps,
+        columnTopPicks: state.columnTopPicks,
+        cellTrends: state.cellTrends,
+        cellElite: state.cellElite,
+        cellEliteTrainer: state.cellEliteTrainer,
+        atgGameId: game.id,
+      },
+    },
+  };
+}
