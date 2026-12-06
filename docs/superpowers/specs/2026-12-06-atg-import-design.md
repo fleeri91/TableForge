@@ -108,9 +108,13 @@ What an update changes (ATG wins — these are the organizer's facts):
   from the file,
 - "Struken": newly scratched starts are added. Existing "Struken" marks are
   never removed — a horse the user marked themselves stays marked.
+- the row count: the round's largest field. An imported table already
+  fits; a hand-made table being linked loses rows past it or gets missing
+  ones back (changed after first build, when a hand-made 15-row table kept
+  15 rows after an update).
 
 What it never changes: colors, emojis, top picks, star driver/trainer,
-trends, row count, column names.
+trends, column names.
 
 Afterwards a toast summarizes what changed, e.g.
 `2 nya strukna (V86:3 nr 7, V86:5 nr 2) · 1 lopp ändrat till volt`, or

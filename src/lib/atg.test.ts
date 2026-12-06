@@ -6,8 +6,10 @@ import { TABLE_TEMPLATES } from "../config/templates";
 import {
   applyAtgUpdate,
   atgToTable,
+  describeAtgGame,
   distanceClass,
   parseAtgGame,
+  parseAtgText,
   type AtgGame,
   type AtgStart,
 } from "./atg";
@@ -289,19 +291,23 @@ describe("applyAtgUpdate", () => {
     expect(state.columns[0].starters).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
   });
 
-  it("ignores starts beyond the table's rows", () => {
+  it("sizes a hand-made table to the round's largest field", () => {
     const v86 = TABLE_TEMPLATES.find((t) => t.id === "v86")!;
-    const small = { ...loadTable(null, v86) };
-    small.rows = small.rows.slice(0, 8);
+    const handMade = loadTable(null, v86); // 15 rows
+    const { state } = update(handMade, parsed(raw()));
+    expect(state.rows).toEqual(handMade.rows.slice(0, 12));
+  });
+
+  it("adds rows a hand-made table had deleted", () => {
+    const v86 = TABLE_TEMPLATES.find((t) => t.id === "v86")!;
+    const short = { ...loadTable(null, v86) };
+    short.rows = short.rows.slice(0, 8);
     const json = raw();
-    json.races[3].starts[10].scratched = true; // horse 11, beyond row 8
-    const { state } = update(small, parsed(json));
-    const rowIds = new Set(state.rows.map((r) => r.id));
-    for (const k of [
-      ...Object.keys(state.cellDisabled),
-      ...Object.keys(state.cellHandicaps),
-    ])
-      expect(rowIds.has(k.split(":")[0])).toBe(true);
+    json.races[3].starts[10].scratched = true; // horse 11
+    const { state } = update(short, parsed(json));
+    expect(state.rows).toHaveLength(12);
+    expect(state.rows.slice(0, 8)).toEqual(short.rows);
+    expect(state.cellDisabled[at(state, 10, 3)]).toBe(true);
   });
 
   it("summarizes the changes", () => {
@@ -316,5 +322,23 @@ describe("applyAtgUpdate", () => {
       "2 nya strukna (V86:3 nr 7, V86:5 nr 2) · 1 lopp ändrat till volt",
     );
     expect(update(marked(), parsed(raw())).summary).toBe("Inga ändringar");
+  });
+});
+
+describe("parseAtgText", () => {
+  it("parses pasted JSON, whitespace and all", () => {
+    const result = parseAtgText(`\n  ${JSON.stringify(fixture)}\n`);
+    expect(result.ok && result.value.id).toBe("V86_2026-12-09_40_1");
+  });
+
+  it("refuses text that isn't JSON, or nothing", () => {
+    for (const text of ["not json", ""])
+      expect(parseAtgText(text)).toEqual({ ok: false, error: NOT_A_GAME });
+  });
+});
+
+describe("describeAtgGame", () => {
+  it("names type, race count, date and tracks", () => {
+    expect(describeAtgGame(parsed(raw()))).toBe("V86 · 8 lopp · 9 dec Jägersro/Solvalla");
   });
 });

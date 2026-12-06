@@ -105,6 +105,15 @@ export function parseAtgGame(json: unknown): AtgResult<AtgGame> {
   };
 }
 
+/** Parses pasted or file text; anything that isn't JSON isn't a game. */
+export function parseAtgText(text: string): AtgResult<AtgGame> {
+  try {
+    return parseAtgGame(JSON.parse(text));
+  } catch {
+    return fail(NOT_A_GAME);
+  }
+}
+
 // ── Building a table ────────────────────────────────────────────────────────
 
 /** Distance class by nearest class, so odd distances (1609, 2100) still fit. */
@@ -136,6 +145,14 @@ function raceFacts(race: AtgRace) {
   return { handicaps, struken };
 }
 
+// Rows a table for this round needs: the largest field, capped at MAX_ROWS.
+function fieldSize(game: AtgGame): number {
+  const largest = Math.max(
+    ...game.races.flatMap((r) => r.starts.map((s) => s.number)),
+  );
+  return Math.min(MAX_ROWS, largest);
+}
+
 function templateFor(game: AtgGame): AtgResult<TableTemplate> {
   const template = TABLE_TEMPLATES.find((t) => t.id === game.templateId);
   if (!template) return fail(`Spelformen ${game.type} stöds inte.`);
@@ -150,10 +167,20 @@ const MONTHS = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "
 
 // "V86 9 dec Jägersro/Solvalla": game type, first race's date, tracks in
 // race order.
-function suggestName(game: AtgGame): string {
+// "9 dec Jägersro/Solvalla": the first race's date, tracks in race order.
+function dateAndTracks(game: AtgGame): string {
   const [, month, day] = game.races[0].date.split("-").map(Number);
   const tracks = [...new Set(game.races.map((r) => r.track))].join("/");
-  return `${game.type} ${day} ${MONTHS[month - 1]} ${tracks}`;
+  return `${day} ${MONTHS[month - 1]} ${tracks}`;
+}
+
+function suggestName(game: AtgGame): string {
+  return `${game.type} ${dateAndTracks(game)}`;
+}
+
+/** "V86 · 8 lopp · 9 dec Jägersro/Solvalla" — what a pasted game is. */
+export function describeAtgGame(game: AtgGame): string {
+  return `${game.type} · ${game.races.length} lopp · ${dateAndTracks(game)}`;
 }
 
 export function atgToTable(
@@ -163,12 +190,7 @@ export function atgToTable(
   if (!found.ok) return found;
   const template = found.value;
 
-  const largestField = Math.max(
-    ...game.races.flatMap((r) => r.starts.map((s) => s.number)),
-  );
-  const rows = Array.from({ length: Math.min(MAX_ROWS, largestField) }, () =>
-    makeRow(),
-  );
+  const rows = Array.from({ length: fieldSize(game) }, () => makeRow());
   const columns: Column[] = game.races.map((race, i) => ({
     id: uid(),
     name: `${template.columnPrefix}:${i + 1}`,
@@ -238,6 +260,15 @@ export function applyAtgUpdate(
       `Filen har ${game.races.length} lopp, men tabellen har ${state.columns.length}.`,
     );
 
+  // The round decides the rows: an imported table already fits, a hand-made
+  // one being linked loses rows past the largest field or gets missing
+  // ones back. Existing rows keep their ids, so their marks stay put.
+  const size = fieldSize(game);
+  const rows = [
+    ...state.rows.slice(0, size),
+    ...Array.from({ length: Math.max(0, size - state.rows.length) }, () => makeRow()),
+  ];
+
   const cellHandicaps: TableState["cellHandicaps"] = {};
   const cellDisabled = { ...state.cellDisabled };
   const newlyStruken: string[] = [];
@@ -257,7 +288,7 @@ export function applyAtgUpdate(
 
     const { handicaps } = raceFacts(race);
     let handicapsChanged = false;
-    state.rows.forEach((row, ri) => {
+    rows.forEach((row, ri) => {
       const key = cellKey(row.id, col.id);
       const handicap = handicaps.get(ri + 1);
       if (handicap) cellHandicaps[key] = handicap;
@@ -268,7 +299,7 @@ export function applyAtgUpdate(
     if (handicapsChanged) newHandicaps++;
 
     for (const start of race.starts) {
-      const row = state.rows[start.number - 1];
+      const row = rows[start.number - 1];
       if (!start.scratched || !row) continue;
       const key = cellKey(row.id, col.id);
       if (cellDisabled[key]) continue;
@@ -301,7 +332,7 @@ export function applyAtgUpdate(
       summary: parts.length > 0 ? parts.join(" · ") : "Inga ändringar",
       state: {
         columns,
-        rows: state.rows,
+        rows,
         cellColors: state.cellColors,
         cellEmojis: state.cellEmojis,
         cellDisabled,
