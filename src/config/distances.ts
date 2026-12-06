@@ -13,6 +13,10 @@ export const DISTANCE_INFO: Record<Distance, { name: string; meters: string }> =
   ST: { name: 'Stayer', meters: '3 140 m' },
 };
 
+export function isDistance(d: unknown): d is Distance {
+  return DISTANCES.includes(d as Distance);
+}
+
 /** 1-based step of a distance (S = 1 … ST = 4), or 0 if unknown. */
 export function distanceStep(d: string): number {
   return DISTANCES.indexOf(d as Distance) + 1;

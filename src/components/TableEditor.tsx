@@ -9,9 +9,14 @@ import { POINTS } from "../lib/ranking";
 import {
   DISTANCES,
   DISTANCE_INFO,
+  isDistance,
   type Distance,
 } from "../config/distances";
-import { START_METHOD_INFO, type StartMethod } from "../config/startMethods";
+import {
+  START_METHOD_INFO,
+  isStartMethod,
+  type StartMethod,
+} from "../config/startMethods";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -296,12 +301,13 @@ export function TableEditor({
       Array.isArray(saved?.columns) &&
       (saved!.columns as Column[]).length > 0
     ) {
-      // Older saves may predate the distance/startMethod fields — default them.
+      // Older saves may predate the distance/startMethod fields, and a share
+      // link may carry values this version doesn't know — default them.
       return (saved!.columns as Column[]).map((c) => ({
         ...c,
         width: c.width === OLD_COL_W ? COL_W : c.width,
-        distance: c.distance ?? "M",
-        startMethod: c.startMethod ?? "A",
+        distance: isDistance(c.distance) ? c.distance : "M",
+        startMethod: isStartMethod(c.startMethod) ? c.startMethod : "A",
       }));
     }
     return Array.from({ length: template.columns }, (_, i) => ({
@@ -650,13 +656,15 @@ export function TableEditor({
   const addRow = () =>
     setRows((prev) => (prev.length >= MAX_ROWS ? prev : [...prev, makeRow()]));
 
-  // A deleted row's cell data stays keyed by its id, so undo only has to put
-  // the row itself back where it was.
+  // Start numbers come from row position, so only the bottom row can be
+  // deleted — removing a middle row would shift every later horse's marks
+  // onto the wrong number. A deleted row's cell data stays keyed by its id,
+  // so undo only has to put the row itself back at the end.
   const deleteRow = (rowId: string) => {
     if (rows.length <= 1) return;
-    const index = rows.findIndex((r) => r.id === rowId);
-    if (index === -1) return;
+    const index = rows.length - 1;
     const row = rows[index];
+    if (row.id !== rowId) return;
     setRows((prev) => prev.filter((r) => r.id !== rowId));
     if (ctxMenu?.cells.some((c) => c.rowId === rowId)) setCtxMenu(null);
     toast(`Rad ${index + 1} raderad`, {
@@ -668,7 +676,7 @@ export function TableEditor({
           setRows((prev) =>
             prev.some((r) => r.id === row.id) || prev.length >= MAX_ROWS
               ? prev
-              : [...prev.slice(0, index), row, ...prev.slice(index)],
+              : [...prev, row],
           ),
       },
     });
@@ -978,7 +986,9 @@ export function TableEditor({
               label: "Radera rad",
               onClick: () => deleteRow(single.rowId),
               danger: true,
-              disabled: rows.length <= 1,
+              disabled:
+                rows.length <= 1 ||
+                single.rowId !== rows[rows.length - 1].id,
             },
           ]}
         />
