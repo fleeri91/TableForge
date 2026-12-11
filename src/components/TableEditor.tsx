@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Plus } from "lucide-react";
 import type { TableTemplate } from "../config/templates";
 import { RankImportDialog } from "./RankImportDialog";
+import { RankEmojiImportDialog } from "./RankEmojiImportDialog";
 import { Button } from "@/components/ui/button";
 import { TableCell } from "./table/TableCell";
 import { RaceHeader } from "./table/RaceHeader";
@@ -39,6 +40,8 @@ export function TableEditor({
   accentInk = "var(--gray-12)",
   importOpen = false,
   onImportOpenChange = () => {},
+  rankImportOpen = false,
+  onRankImportOpenChange = () => {},
 }: {
   template: TableTemplate;
   storageKey: string;
@@ -61,6 +64,9 @@ export function TableEditor({
   // since it writes into this table's state.
   importOpen?: boolean;
   onImportOpenChange?: (open: boolean) => void;
+  // The rank emoji import dialog, opened the same way.
+  rankImportOpen?: boolean;
+  onRankImportOpenChange?: (open: boolean) => void;
 }) {
   // Parsed once per mount: a shared link's snapshot, or the saved table.
   const [initial] = useState(() =>
@@ -277,6 +283,25 @@ export function TableEditor({
         rowCount={rows.length}
         accentVars={accentVars}
         onImport={data.importRanks}
+      />
+
+      {/* ── Rank emoji import ── */}
+      {/* A number with no horse in an ATG race counts as scratched. */}
+      <RankEmojiImportDialog
+        open={rankImportOpen && columns.length > 0}
+        onOpenChange={onRankImportOpenChange}
+        races={columns.map((c, i) => ({
+          id: c.id,
+          name: c.name || colLabel(i),
+          scratched: rows.flatMap((row, ri) =>
+            hasNoHorse(c, ri + 1) || data.state.cellDisabled[cellKey(row.id, c.id)]
+              ? [ri + 1]
+              : [],
+          ),
+        }))}
+        rowCount={rows.length}
+        accentVars={accentVars}
+        onImport={data.importRankEmojis}
       />
 
       {/* ── Context Menu ── */}

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { BLUE, GREEN, RED, YELLOW } from "../config/cellColors";
-import { parseRankHtml } from "./rankImport";
+import { parseRankHtml, parseRankNumbers, pickRankedStarts } from "./rankImport";
 
 // A start-list row as gratistravtips.se marks it up, trimmed to what the
 // parser reads.
@@ -102,5 +102,45 @@ describe("parseRankHtml", () => {
       card(pane("V75-1", "<tr><td>Inget</td></tr>"), pane("V75-2", start(1, "a"))),
     );
     expect(races.map((r) => r.raceNumber)).toEqual([2]);
+  });
+});
+
+const RANKING = "A:\n\n8, 2\n\nB:\n\n4, 10, 9, 5, 12, 1\n\nC:\n\n6, 3, 7, 11";
+const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+
+describe("parseRankNumbers", () => {
+  it("reads every number in order, ignoring tier letters", () => {
+    expect(parseRankNumbers(RANKING)).toEqual([8, 2, 4, 10, 9, 5, 12, 1, 6, 3, 7, 11]);
+  });
+
+  it("counts a repeated number once and ignores empty input", () => {
+    expect(parseRankNumbers("3, 1, 3, 2")).toEqual([3, 1, 2]);
+    expect(parseRankNumbers("  ")).toEqual([]);
+  });
+});
+
+describe("pickRankedStarts", () => {
+  const ranking = parseRankNumbers(RANKING);
+
+  it("picks half of the highest number in the ranking", () => {
+    expect(pickRankedStarts(ranking, [], 15)).toEqual([8, 2, 4, 10, 9, 5]);
+    expect(pickRankedStarts([11, 1, 2, 3, 4, 5, 6], [], 15)).toEqual([11, 1, 2, 3, 4]);
+    expect(pickRankedStarts(range(11), [], 15)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("takes scratched horses off the count and skips them in the ranking", () => {
+    expect(pickRankedStarts(ranking, [2], 15)).toEqual([8, 4, 10, 9, 5]);
+  });
+
+  it("ignores scratched horses above the ranking's highest number", () => {
+    expect(pickRankedStarts(range(10), [13], 15)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("skips numbers without a row but still counts from the highest", () => {
+    expect(pickRankedStarts([14, 1, 2, 3, 4, 5, 6, 7], [], 12)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  it("returns nothing for an empty ranking", () => {
+    expect(pickRankedStarts([], [], 15)).toEqual([]);
   });
 });

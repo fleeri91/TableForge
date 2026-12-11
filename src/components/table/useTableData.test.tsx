@@ -66,3 +66,24 @@ describe("useTableData row adding", () => {
     expect(data().state.rows).toHaveLength(14);
   });
 });
+
+describe("useTableData rank emoji import", () => {
+  it("adds the emoji to the picked starts, keeping existing emojis", () => {
+    const data = renderData(loadTable(null, V4));
+    const { rows, columns } = data().state;
+    const col = columns[1].id;
+    act(() => data().toggleCellEmoji(rows[7].id, col, "🦆"));
+    act(() => data().toggleCellEmoji(rows[1].id, col, "🐝"));
+    act(() => data().importRankEmojis("🐝", [{ raceId: col, startNumbers: [8, 2] }]));
+    expect(data().getCellEmojis(rows[7].id, col)).toEqual(["🐝", "🦆"]);
+    expect(data().getCellEmojis(rows[1].id, col)).toEqual(["🐝"]);
+    expect(data().getCellEmojis(rows[7].id, columns[0].id)).toEqual([]);
+  });
+
+  it("skips start numbers without a row", () => {
+    const data = renderData(loadTable(null, V4));
+    const col = data().state.columns[0].id;
+    act(() => data().importRankEmojis("🐝", [{ raceId: col, startNumbers: [99] }]));
+    expect(data().state.cellEmojis).toEqual({});
+  });
+});

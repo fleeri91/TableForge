@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Save, FolderOpen, FileText, RotateCcw, Sun, Moon, Trash2, Link, Trophy, ClipboardPaste, FileJson, RefreshCw } from 'lucide-react';
+import { Save, FolderOpen, FileText, RotateCcw, Sun, Moon, Trash2, Link, Trophy, ClipboardPaste, FileJson, RefreshCw, ListOrdered } from 'lucide-react';
 import { toast } from 'sonner';
 import { TableEditor } from './components/TableEditor';
 import { RankingView } from './components/RankingView';
@@ -166,6 +166,7 @@ export function App() {
   const [pendingTemplate, setPendingTemplate] = useState<TableTemplate | null>(null);
   const [switchOpen, setSwitchOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [rankImportOpen, setRankImportOpen] = useState(false);
   // Kept after the dialog closes so its text doesn't blank mid-animation.
   const [pendingDelete, setPendingDelete] = useState<SavedTable | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -769,6 +770,16 @@ export function App() {
               variant="outline"
               className="h-9 sm:h-8 shrink-0"
               disabled={showRanking}
+              onClick={() => setRankImportOpen(true)}
+            >
+              <ListOrdered />
+              Importera rank
+            </Button>
+
+            <Button
+              variant="outline"
+              className="h-9 sm:h-8 shrink-0"
+              disabled={showRanking}
               onClick={() => setAtgDialog('update')}
             >
               <RefreshCw />
@@ -823,6 +834,8 @@ export function App() {
               accentInk={getGameTypeColor(template.id, 12)}
               importOpen={importOpen}
               onImportOpenChange={setImportOpen}
+              rankImportOpen={rankImportOpen}
+              onRankImportOpenChange={setRankImportOpen}
             />
           </div>
         </main>

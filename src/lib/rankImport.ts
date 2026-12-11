@@ -74,3 +74,34 @@ export function parseRankHtml(html: string): ImportedRace[] {
   });
   return races;
 }
+
+// ── Rank emoji import ───────────────────────────────────────────────────────
+// A tipster's ranking pasted as plain text ("A: 8, 2  B: 4, 10, …"). Tier
+// letters carry no meaning: only the order of the start numbers does.
+
+// Every whole number in the text, in order; a repeated number counts once.
+export function parseRankNumbers(text: string): number[] {
+  const seen = new Set<number>();
+  for (const m of text.matchAll(/\d+/g)) {
+    const n = Number.parseInt(m[0], 10);
+    if (n >= 1) seen.add(n);
+  }
+  return [...seen];
+}
+
+// Half (rounded down) of the field the ranking covers: its highest number,
+// less the scratched horses up to that number. Picks are taken in ranking
+// order, skipping scratched numbers and numbers without a row, so the next
+// one takes their place.
+export function pickRankedStarts(
+  ranking: number[],
+  scratched: number[],
+  rowCount: number,
+): number[] {
+  if (ranking.length === 0) return [];
+  const highest = Math.max(...ranking);
+  const out = new Set(scratched);
+  const field = highest - [...out].filter((n) => n <= highest).length;
+  const count = Math.max(0, Math.floor(field / 2));
+  return ranking.filter((n) => !out.has(n) && n <= rowCount).slice(0, count);
+}

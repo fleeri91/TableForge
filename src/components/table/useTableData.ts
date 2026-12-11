@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import type { Distance } from "../../config/distances";
 import type { StartMethod } from "../../config/startMethods";
 import type { RaceImport } from "../RankImportDialog";
+import type { RankEmojiImport } from "../RankEmojiImportDialog";
 import {
   cellKey,
   EMPTY_EMOJIS,
@@ -263,6 +264,23 @@ export function useTableData(initial: TableState) {
     }
   };
 
+  // Adds one tipster emoji to each imported start's cell. Emojis already on
+  // a cell stay; start numbers without a row are skipped.
+  const importRankEmojis = (emoji: string, imports: RankEmojiImport[]) =>
+    setCellEmojis((prev) => {
+      const next = { ...prev };
+      for (const { raceId, startNumbers } of imports) {
+        for (const n of startNumbers) {
+          const row = rows[n - 1];
+          if (!row) continue;
+          const k = cellKey(row.id, raceId);
+          const current = next[k] ?? [];
+          if (!current.includes(emoji)) next[k] = sortEmojis([...current, emoji]);
+        }
+      }
+      return next;
+    });
+
   // ── Row operations ────────────────────────────────────────────────────────
   // Rows cap at MAX_ROWS (the largest a template ever starts with) — adding
   // is only ever "restoring" capacity freed up by a previous delete.
@@ -337,6 +355,7 @@ export function useTableData(initial: TableState) {
     setColumnDistance,
     setColumnStartMethod,
     importRanks,
+    importRankEmojis,
     canAddRow,
     addRow,
     canDeleteRow,
