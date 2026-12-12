@@ -36,6 +36,9 @@ export function useTableData(initial: TableState) {
   const [cellEliteTrainer, setCellEliteTrainer] = useState(
     initial.cellEliteTrainer,
   );
+  const [cellAtgScratched, setCellAtgScratched] = useState(
+    initial.cellAtgScratched,
+  );
   // Never set here: an ATG update remounts the editor with a new table.
   const [atgGameId] = useState(initial.atgGameId);
 
@@ -50,6 +53,7 @@ export function useTableData(initial: TableState) {
     cellTrends,
     cellElite,
     cellEliteTrainer,
+    cellAtgScratched,
     ...(atgGameId !== undefined ? { atgGameId } : {}),
   };
 
@@ -105,15 +109,20 @@ export function useTableData(initial: TableState) {
 
   const isCellDisabled = (rId: string, cId: string) =>
     cellDisabled[cellKey(rId, cId)] ?? false;
-  const toggleCellDisabled = (rId: string, cId: string) =>
+  const toggleCellDisabled = (rId: string, cId: string) => {
+    const k = cellKey(rId, cId);
+    // Unscratched by the user, a horse is theirs to scratch again.
+    if (cellDisabled[k]) forgetAtgScratched([k]);
     setCellDisabled((prev) => {
-      const k = cellKey(rId, cId);
       if (prev[k]) {
         const { [k]: _, ...rest } = prev;
         return rest;
       }
       return { ...prev, [k]: true };
     });
+  };
+  const forgetAtgScratched = (keys: string[]) =>
+    setCellsFlag(setCellAtgScratched, keys, false);
 
   const getCellHandicap = (rId: string, cId: string) =>
     cellHandicaps[cellKey(rId, cId)] ?? null;
@@ -345,8 +354,10 @@ export function useTableData(initial: TableState) {
     isCellEliteTrainer,
     setCellsColor,
     setCellsTrend,
-    setCellsDisabled: (keys: string[], on: boolean) =>
-      setCellsFlag(setCellDisabled, keys, on),
+    setCellsDisabled: (keys: string[], on: boolean) => {
+      if (!on) forgetAtgScratched(keys);
+      setCellsFlag(setCellDisabled, keys, on);
+    },
     setCellsElite: (keys: string[], on: boolean) =>
       setCellsFlag(setCellElite, keys, on),
     setCellsEliteTrainer: (keys: string[], on: boolean) =>

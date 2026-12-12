@@ -279,10 +279,54 @@ export function atgToTable(
         cellTrends,
         cellElite: {},
         cellEliteTrainer: {},
+        // Every scratched mark here is the file's.
+        cellAtgScratched: { ...cellDisabled },
         atgGameId: game.id,
       },
     },
   };
+}
+
+// ── Removing a part ─────────────────────────────────────────────────────────
+
+const ATG_PART_REMOVED: Record<AtgPart, string> = {
+  scratched: "Strukna borttagna",
+  handicaps: "Tillägg borttagna",
+  trends: "Trender borttagna",
+  races: "Distans & startsätt återställda",
+};
+
+// Takes one part off a table, as when it is unchecked in the dialog: its
+// marks cleared — of the scratched, only those an ATG file made, so the
+// user's own stay — or for the races, each back to how one set up by hand
+// starts. Null when the table has none of it.
+export function removeAtgPart(
+  state: TableState,
+  part: AtgPart,
+): { state: TableState; summary: string } | null {
+  const next = ((): TableState | null => {
+    switch (part) {
+      case "scratched": {
+        const fromAtg = Object.keys(state.cellAtgScratched);
+        if (!fromAtg.some((k) => state.cellDisabled[k])) return null;
+        const cellDisabled = { ...state.cellDisabled };
+        for (const k of fromAtg) delete cellDisabled[k];
+        return { ...state, cellDisabled, cellAtgScratched: {} };
+      }
+      case "handicaps":
+        return Object.keys(state.cellHandicaps).length > 0 ? { ...state, cellHandicaps: {} } : null;
+      case "trends":
+        return Object.keys(state.cellTrends).length > 0 ? { ...state, cellTrends: {} } : null;
+      case "races":
+        return state.columns.some((c) => c.distance !== "M" || c.startMethod !== "A")
+          ? {
+              ...state,
+              columns: state.columns.map((c) => ({ ...c, distance: "M", startMethod: "A" })),
+            }
+          : null;
+    }
+  })();
+  return next && { state: next, summary: ATG_PART_REMOVED[part] };
 }
 
 // ── Updating a table ────────────────────────────────────────────────────────
@@ -327,6 +371,7 @@ export function applyAtgUpdate(
     ? {}
     : state.cellHandicaps;
   const cellDisabled = { ...state.cellDisabled };
+  const cellAtgScratched = { ...state.cellAtgScratched };
   const cellTrends = { ...state.cellTrends };
   const newlyStruken: string[] = [];
   let toVolt = 0;
@@ -382,6 +427,7 @@ export function applyAtgUpdate(
       const key = cellKey(row.id, col.id);
       if (cellDisabled[key]) continue;
       cellDisabled[key] = true;
+      cellAtgScratched[key] = true;
       newlyStruken.push(`${col.name} nr ${start.number}`);
     }
 
@@ -420,6 +466,7 @@ export function applyAtgUpdate(
         cellTrends,
         cellElite: state.cellElite,
         cellEliteTrainer: state.cellEliteTrainer,
+        cellAtgScratched,
         atgGameId: game.id,
       },
     },

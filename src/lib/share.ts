@@ -37,6 +37,8 @@ interface WireTable {
   s?: string[];
   // Elite trainer cells
   a?: string[];
+  // Cells scratched by an ATG file
+  x?: string[];
   // ATG round id
   g?: string;
 }
@@ -87,6 +89,7 @@ type Snapshot = {
   cellTrends?: Record<string, "up" | "down">;
   cellElite?: Record<string, boolean>;
   cellEliteTrainer?: Record<string, boolean>;
+  cellAtgScratched?: Record<string, boolean>;
   atgGameId?: string;
 };
 
@@ -149,6 +152,7 @@ function toWire(templateId: string, snap: Snapshot): WireTable {
     u: remap(snap.cellTrends, (v) => (v === "up" ? 1 : 0)),
     s: flagged(snap.cellElite),
     a: flagged(snap.cellEliteTrainer),
+    x: flagged(snap.cellAtgScratched),
     g: snap.atgGameId,
   };
 }
@@ -213,6 +217,7 @@ function fromWire(w: WireTable): SharedTable {
       cellTrends: remap(w.u, (v) => (v === 1 ? "up" : "down")),
       cellElite: flags(w.s),
       cellEliteTrainer: flags(w.a),
+      cellAtgScratched: flags(w.x),
       ...(typeof w.g === "string" ? { atgGameId: w.g } : {}),
     },
   };

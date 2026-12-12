@@ -3,11 +3,11 @@ import { Save, FolderOpen, FileText, RotateCcw, Sun, Moon, Trash2, Link, Trophy,
 import { toast } from 'sonner';
 import { TableEditor } from './components/TableEditor';
 import { RankingView } from './components/RankingView';
-import { loadTable, matchesSaved } from './components/table/tableState';
+import { loadTable, matchesSaved, type TableState } from './components/table/tableState';
 import { TABLE_TEMPLATES, type TableTemplate } from './config/templates';
 import { getGameTypeColor } from './config/gameTypes';
 import { decodeShare, encodeShare, readShareToken, shareUrl } from './lib/share';
-import { applyAtgUpdate, atgToTable, parseAtgText, type AtgGame, type AtgPart } from './lib/atg';
+import { applyAtgUpdate, atgToTable, parseAtgText, removeAtgPart, type AtgGame, type AtgPart } from './lib/atg';
 import { AtgImportDialog } from './components/AtgImportDialog';
 import { readAtgParts } from './lib/atgParts';
 import { Button } from '@/components/ui/button';
@@ -274,6 +274,7 @@ export function App() {
         mode={atgDialog ?? 'import'}
         validate={(game, parts) => (atgDialog === 'update' ? checkAtgUpdate(game, parts) : atgToTable(game, parts))}
         onConfirm={(game, parts) => (atgDialog === 'update' ? updateFromAtgGame(game, parts) : importAtgGame(game, parts))}
+        onRemovePart={removeAtgPartFromTable}
       />
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
@@ -419,7 +420,17 @@ export function App() {
       toast.error(updated.error);
       return;
     }
-    const { state, summary } = updated.value;
+    replaceOpenTable(updated.value.state, updated.value.summary);
+  }
+
+  // A part unchecked in the update dialog comes off the open table at once.
+  function removeAtgPartFromTable(part: AtgPart) {
+    const removed = removeAtgPart(loadTable(snapshotRef.current, template), part);
+    if (removed) replaceOpenTable(removed.state, removed.summary);
+  }
+
+  // Puts a changed table in the editor, the same way for both of the above.
+  function replaceOpenTable(state: TableState, summary: string) {
     if (activeSlot.kind === 'shared') {
       setSharedSnapshot(state as unknown as Record<string, unknown>);
     } else {
@@ -430,6 +441,9 @@ export function App() {
         return;
       }
     }
+    // The new editor sets snapshotRef as it mounts; until then a second
+    // removal in the same moment must build on this one.
+    snapshotRef.current = state as unknown as Record<string, unknown>;
     setResetCount(c => c + 1);
     toast.success(summary);
   }

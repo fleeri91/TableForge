@@ -26,6 +26,7 @@ const SNAPSHOT = {
   cellTrends: { "r1:c1": "up", "r2:c1": "down" },
   cellElite: { "r2:c1": true },
   cellEliteTrainer: { "r1:c2": true },
+  cellAtgScratched: {},
 };
 
 // SNAPSHOT as encoded when these tests were written. Links like these are
@@ -62,6 +63,12 @@ describe("share links", () => {
     const decoded = await decodeShare(await encodeShare("v75", SNAPSHOT));
     expect(decoded.templateId).toBe("v75");
     expect(withFixtureIds(decoded.snapshot)).toEqual(SNAPSHOT);
+  });
+
+  it("keeps which scratched horses an ATG file marked", async () => {
+    const snapshot = { ...SNAPSHOT, cellAtgScratched: { "r3:c1": true } };
+    const decoded = await decodeShare(await encodeShare("v75", snapshot));
+    expect(withFixtureIds(decoded.snapshot)).toEqual(snapshot);
   });
 
   it("gives the same ranking after a round trip", async () => {

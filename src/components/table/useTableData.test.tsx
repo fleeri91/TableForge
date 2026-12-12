@@ -87,3 +87,30 @@ describe("useTableData rank emoji import", () => {
     expect(data().state.cellEmojis).toEqual({});
   });
 });
+
+describe("useTableData scratched horses from ATG", () => {
+  // A table with two horses an ATG file scratched.
+  function fromAtg() {
+    const t = loadTable(null, V4);
+    const keys = [0, 1].map((r) => `${t.rows[r].id}:${t.columns[0].id}`);
+    const flags = Object.fromEntries(keys.map((k) => [k, true]));
+    return { keys, table: { ...t, cellDisabled: flags, cellAtgScratched: flags } };
+  }
+
+  it("makes a horse the user's once they unscratch it", () => {
+    const { keys, table } = fromAtg();
+    const data = renderData(table);
+    const [rowId, colId] = keys[0].split(":");
+    act(() => data().toggleCellDisabled(rowId, colId));
+    act(() => data().toggleCellDisabled(rowId, colId));
+    expect(data().state.cellDisabled).toEqual({ [keys[0]]: true, [keys[1]]: true });
+    expect(data().state.cellAtgScratched).toEqual({ [keys[1]]: true });
+  });
+
+  it("does the same for a selection unscratched at once", () => {
+    const { keys, table } = fromAtg();
+    const data = renderData(table);
+    act(() => data().setCellsDisabled(keys, false));
+    expect(data().state.cellAtgScratched).toEqual({});
+  });
+});

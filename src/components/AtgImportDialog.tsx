@@ -26,13 +26,15 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 // Paste ATG's game JSON (or pick a file, which fills the same field) to
 // import a round or update the open table. A live line under the field
 // says what was pasted, or why it can't be used. Toggles choose which of
-// the file's data is applied; the choice is remembered.
+// the file's data is applied; the choice is remembered. Unchecking one
+// while updating takes it off the open table straight away.
 export function AtgImportDialog({
   open,
   onOpenChange,
   mode,
   validate,
   onConfirm,
+  onRemovePart,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -40,11 +42,15 @@ export function AtgImportDialog({
   // Extra check after parsing, e.g. "another round" for an update.
   validate: (game: AtgGame, parts: AtgPart[]) => AtgResult<unknown>;
   onConfirm: (game: AtgGame, parts: AtgPart[]) => void;
+  // Called, when updating, for each part that is unchecked.
+  onRemovePart?: (part: AtgPart) => void;
 }) {
   const [text, setText] = useState("");
   const [parts, setParts] = useState(readAtgParts);
   const chooseParts = (next: AtgPart[]) => {
     const ordered = toAtgParts(next) ?? [];
+    if (shownMode === "update")
+      parts.filter((p) => !ordered.includes(p)).forEach((p) => onRemovePart?.(p));
     setParts(ordered);
     saveAtgParts(ordered);
   };

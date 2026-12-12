@@ -11,6 +11,7 @@ import {
   distanceClass,
   parseAtgGame,
   parseAtgText,
+  removeAtgPart,
   type AtgGame,
   type AtgStart,
 } from "./atg";
@@ -246,6 +247,80 @@ describe("atgToTable with chosen parts", () => {
     expect(state.columns[0]).toMatchObject({ distance: "M", startMethod: "A" });
     expect(state.columns[0].starters).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(state.rows).toHaveLength(12);
+  });
+});
+
+describe("removeAtgPart", () => {
+  function imported() {
+    const json = raw();
+    json.races[0].starts[1].scratched = true;
+    const game = parsed(json);
+    game.races[1].starts[0].trend = "up";
+    return { ...built(game).state, cellColors: { x: "green" } };
+  }
+
+  it("clears just the part unchecked", () => {
+    const before = imported();
+    for (const [part, field] of [
+      ["handicaps", "cellHandicaps"],
+      ["trends", "cellTrends"],
+    ] as const) {
+      expect(Object.keys(before[field]).length).toBeGreaterThan(0);
+      const removed = removeAtgPart(before, part)!;
+      expect(removed.state).toEqual({ ...before, [field]: {} });
+    }
+    expect(removeAtgPart(before, "handicaps")!.summary).toBe("Tillägg borttagna");
+  });
+
+  it("unscratches only the horses an ATG file scratched", () => {
+    const json = raw();
+    json.races[0].starts[1].scratched = true;
+    json.races[2].starts[6].scratched = true;
+    const game = parsed(json);
+    const before = built(game).state;
+    // Imported when only race 1's horse 2 was scratched; the user has since
+    // scratched a horse of their own, and the update scratches race 3's 7.
+    const own = at(before, 0, 1);
+    const marked = {
+      ...before,
+      cellDisabled: { [at(before, 1, 0)]: true, [own]: true },
+      cellAtgScratched: { [at(before, 1, 0)]: true },
+    };
+    const updated = applyAtgUpdate(marked, game, "v86");
+    if (!updated.ok) throw new Error(updated.error);
+    expect(updated.value.state.cellAtgScratched).toEqual({
+      [at(before, 1, 0)]: true,
+      [at(before, 6, 2)]: true,
+    });
+
+    const removed = removeAtgPart(updated.value.state, "scratched")!;
+    expect(removed.state.cellDisabled).toEqual({ [own]: true });
+    expect(removed.state.cellAtgScratched).toEqual({});
+    expect(removed.summary).toBe("Strukna borttagna");
+    expect(removeAtgPart(removed.state, "scratched")).toBeNull();
+  });
+
+  it("marks every scratched horse of an import as the file's", () => {
+    const json = raw();
+    json.races[0].starts[1].scratched = true;
+    const { state } = built(parsed(json));
+    expect(state.cellAtgScratched).toEqual(state.cellDisabled);
+    expect(Object.keys(state.cellAtgScratched)).toHaveLength(1);
+  });
+
+  it("sets the races back to a hand-made table's", () => {
+    const before = imported();
+    const { state } = removeAtgPart(before, "races")!;
+    expect(state.columns.every((c) => c.distance === "M" && c.startMethod === "A")).toBe(true);
+    expect(state.columns.map((c) => c.starters)).toEqual(before.columns.map((c) => c.starters));
+    expect(state.cellHandicaps).toBe(before.cellHandicaps);
+  });
+
+  it("is null when there is nothing to take off", () => {
+    const template = TABLE_TEMPLATES.find((t) => t.id === "v86")!;
+    const blank = loadTable(null, template);
+    for (const part of ["scratched", "handicaps", "trends", "races"] as const)
+      expect(removeAtgPart(blank, part)).toBeNull();
   });
 });
 

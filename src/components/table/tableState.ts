@@ -35,6 +35,9 @@ export interface TableState {
   cellElite: Record<string, boolean>;
   // Cells whose start has an elite (star) trainer.
   cellEliteTrainer: Record<string, boolean>;
+  // Scratched cells that an ATG file marked, as opposed to the user: only
+  // these go when "Strukna" is unchecked in the ATG dialog.
+  cellAtgScratched: Record<string, boolean>;
   // The ATG round the table was imported from or last updated with. Always
   // last, and left out when there is none, so saved JSON stays comparable.
   atgGameId?: string;
@@ -108,6 +111,7 @@ export function loadTable(
     cellTrends: (saved?.cellTrends as Record<string, Trend>) ?? {},
     cellElite: (saved?.cellElite as Record<string, boolean>) ?? {},
     cellEliteTrainer: (saved?.cellEliteTrainer as Record<string, boolean>) ?? {},
+    cellAtgScratched: (saved?.cellAtgScratched as Record<string, boolean>) ?? {},
     ...(typeof saved?.atgGameId === "string"
       ? { atgGameId: saved.atgGameId }
       : {}),

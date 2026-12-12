@@ -165,6 +165,28 @@ describe("AtgImportDialog", () => {
     localStorage.clear();
   });
 
+  it("takes an unchecked part off the table when updating", () => {
+    mount();
+    localStorage.clear();
+    const onRemovePart = vi.fn<(part: AtgPart) => void>();
+    render({ mode: "update", onRemovePart });
+    act(() => button("Tillägg").click());
+    expect(onRemovePart.mock.calls).toEqual([["handicaps"]]);
+    act(() => button("Tillägg").click());
+    expect(onRemovePart).toHaveBeenCalledTimes(1);
+    localStorage.clear();
+  });
+
+  it("changes no table when unchecking while importing", () => {
+    mount();
+    localStorage.clear();
+    const onRemovePart = vi.fn<(part: AtgPart) => void>();
+    render({ onRemovePart });
+    act(() => button("Tillägg").click());
+    expect(onRemovePart).not.toHaveBeenCalled();
+    localStorage.clear();
+  });
+
   it("starts empty when reopened", () => {
     mount();
     const props = render();

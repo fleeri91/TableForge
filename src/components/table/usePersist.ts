@@ -70,6 +70,7 @@ export function usePersist(
     state.cellTrends,
     state.cellElite,
     state.cellEliteTrainer,
+    state.cellAtgScratched,
     state.atgGameId,
   ]);
 
