@@ -9,6 +9,7 @@ import {
   uid,
   type Column,
   type Handicap,
+  type Trend,
 } from "../components/table/model";
 import type { TableState } from "../components/table/tableState";
 
@@ -21,6 +22,9 @@ export interface AtgStart {
   number: number;
   distance: number;
   scratched: boolean;
+  // How the start's share of the game's pool is moving: null when it is
+  // flat, absent when the file has no trend for the start.
+  trend?: Trend | null;
 }
 
 export interface AtgRace {
@@ -58,19 +62,36 @@ function isObject(v: unknown): v is Record<string, unknown> {
 const isNumber = (v: unknown): v is number =>
   typeof v === "number" && Number.isFinite(v);
 
-function parseStart(s: unknown): AtgStart | null {
-  if (!isObject(s) || !isNumber(s.number) || !isNumber(s.distance)) return null;
-  return { number: s.number, distance: s.distance, scratched: s.scratched === true };
+// The trend sits in the start's pool for the game being played:
+// pools.V86.trend in a V86 file, pools.V75.trend in a V75 file.
+function parseTrend(
+  s: Record<string, unknown>,
+  type: string,
+): Pick<AtgStart, "trend"> {
+  const pool = isObject(s.pools) ? s.pools[type] : undefined;
+  const trend = isObject(pool) ? pool.trend : undefined;
+  if (!isNumber(trend)) return {};
+  return { trend: trend > 0 ? "up" : trend < 0 ? "down" : null };
 }
 
-function parseRace(r: unknown): AtgRace | null {
+function parseStart(s: unknown, type: string): AtgStart | null {
+  if (!isObject(s) || !isNumber(s.number) || !isNumber(s.distance)) return null;
+  return {
+    number: s.number,
+    distance: s.distance,
+    scratched: s.scratched === true,
+    ...parseTrend(s, type),
+  };
+}
+
+function parseRace(r: unknown, type: string): AtgRace | null {
   if (!isObject(r) || typeof r.date !== "string" || !isNumber(r.distance)) return null;
   const track = isObject(r.track) ? r.track.name : undefined;
   const startMethod =
     typeof r.startMethod === "string" ? START_METHODS[r.startMethod] : undefined;
   if (typeof track !== "string" || !startMethod || !Array.isArray(r.starts))
     return null;
-  const starts = r.starts.map(parseStart);
+  const starts = r.starts.map((s) => parseStart(s, type));
   if (starts.some((s) => s === null)) return null;
   return {
     date: r.date,
@@ -90,7 +111,7 @@ export function parseAtgGame(json: unknown): AtgResult<AtgGame> {
     json.races.length === 0
   )
     return fail(NOT_A_GAME);
-  const races = json.races.map(parseRace);
+  const races = json.races.map((r) => parseRace(r, json.type as string));
   if (races.some((r) => r === null)) return fail(NOT_A_GAME);
   if (!SUPPORTED_TYPES.includes(json.type))
     return fail(`Spelformen ${json.type} stöds inte.`);
@@ -142,7 +163,11 @@ function raceFacts(race: AtgRace) {
   const struken = new Set(
     race.starts.filter((s) => s.scratched).map((s) => s.number),
   );
-  return { handicaps, struken };
+  // Scratched horses have no trend worth showing.
+  const trends = new Map<number, Trend>();
+  for (const s of race.starts)
+    if (s.trend && !s.scratched) trends.set(s.number, s.trend);
+  return { handicaps, struken, trends };
 }
 
 // Rows a table for this round needs: the largest field, capped at MAX_ROWS.
@@ -202,13 +227,16 @@ export function atgToTable(
 
   const cellHandicaps: TableState["cellHandicaps"] = {};
   const cellDisabled: TableState["cellDisabled"] = {};
+  const cellTrends: TableState["cellTrends"] = {};
   game.races.forEach((race, ci) => {
-    const { handicaps, struken } = raceFacts(race);
+    const { handicaps, struken, trends } = raceFacts(race);
     rows.forEach((row, ri) => {
       const key = cellKey(row.id, columns[ci].id);
       const handicap = handicaps.get(ri + 1);
       if (handicap) cellHandicaps[key] = handicap;
       if (struken.has(ri + 1)) cellDisabled[key] = true;
+      const trend = trends.get(ri + 1);
+      if (trend) cellTrends[key] = trend;
     });
   });
 
@@ -225,7 +253,7 @@ export function atgToTable(
         cellDisabled,
         cellHandicaps,
         columnTopPicks: {},
-        cellTrends: {},
+        cellTrends,
         cellElite: {},
         cellEliteTrainer: {},
         atgGameId: game.id,
@@ -239,9 +267,10 @@ export function atgToTable(
 const count = (n: number, text: string) => (n > 0 ? [`${n} ${text}`] : []);
 
 // Applies a newer file for the same round. ATG's facts win: each race's
-// distance and start method, and all handicaps. Scratched starts are only
-// added — a horse the user marked "Struken" themselves stays marked. The
-// user's own marks, the rows and the column names are never touched.
+// distance and start method, all handicaps, and the trend of every start the
+// file has one for (a flat trend clears the cell's). Scratched starts are
+// only added — a horse the user marked "Struken" themselves stays marked.
+// The user's other marks, the rows and the column names are never touched.
 export function applyAtgUpdate(
   state: TableState,
   game: AtgGame,
@@ -271,11 +300,13 @@ export function applyAtgUpdate(
 
   const cellHandicaps: TableState["cellHandicaps"] = {};
   const cellDisabled = { ...state.cellDisabled };
+  const cellTrends = { ...state.cellTrends };
   const newlyStruken: string[] = [];
   let toVolt = 0;
   let toAuto = 0;
   let newDistance = 0;
   let newHandicaps = 0;
+  let newTrends = 0;
 
   const columns = state.columns.map((col, ci) => {
     const race = game.races[ci];
@@ -297,6 +328,21 @@ export function applyAtgUpdate(
         handicapsChanged = true;
     });
     if (handicapsChanged) newHandicaps++;
+
+    let trendsChanged = false;
+    for (const start of race.starts) {
+      const row = rows[start.number - 1];
+      if (!row) continue;
+      const key = cellKey(row.id, col.id);
+      // Scratched or flat: no arrow. A start whose file has no pool data
+      // for the game leaves the user's own trend alone.
+      const trend = start.scratched ? null : start.trend;
+      if (trend === undefined || trend === (cellTrends[key] ?? null)) continue;
+      if (trend) cellTrends[key] = trend;
+      else delete cellTrends[key];
+      trendsChanged = true;
+    }
+    if (trendsChanged) newTrends++;
 
     for (const start of race.starts) {
       const row = rows[start.number - 1];
@@ -324,6 +370,7 @@ export function applyAtgUpdate(
     ...count(toAuto, "lopp ändrat till auto"),
     ...count(newDistance, "lopp med ny distans"),
     ...(newHandicaps > 0 ? [`nya tillägg i ${newHandicaps} lopp`] : []),
+    ...(newTrends > 0 ? [`ny trend i ${newTrends} lopp`] : []),
   ];
 
   return {
@@ -338,7 +385,7 @@ export function applyAtgUpdate(
         cellDisabled,
         cellHandicaps,
         columnTopPicks: state.columnTopPicks,
-        cellTrends: state.cellTrends,
+        cellTrends,
         cellElite: state.cellElite,
         cellEliteTrainer: state.cellEliteTrainer,
         atgGameId: game.id,

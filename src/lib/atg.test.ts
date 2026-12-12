@@ -58,6 +58,24 @@ describe("parseAtgGame", () => {
     expect(parsed(json).races[0].starts[2].scratched).toBe(true);
   });
 
+  it("reads the trend from the game's own pool", () => {
+    const json = raw();
+    const pools = (trend: number) => ({
+      V75: { trend: -1 },
+      V86: { betDistribution: 100, trend },
+    });
+    json.races[0].starts[0].pools = pools(0.25);
+    json.races[0].starts[1].pools = pools(-0.0003);
+    json.races[0].starts[2].pools = pools(0);
+    json.races[0].starts[3].pools = { V75: { trend: 1 } };
+    const [up, down, flat, none, untouched] = parsed(json).races[0].starts;
+    expect(up.trend).toBe("up");
+    expect(down.trend).toBe("down");
+    expect(flat.trend).toBeNull();
+    expect("trend" in none).toBe(false);
+    expect("trend" in untouched).toBe(false);
+  });
+
   it("sorts starts by number", () => {
     const json = raw();
     json.races[0].starts = [
@@ -186,6 +204,21 @@ describe("atgToTable", () => {
       expect(state[k]).toEqual({});
   });
 
+  it("shows each start's trend, but not a scratched one's", () => {
+    const game = parsed(raw());
+    game.races[1].starts = [
+      { number: 1, distance: 2140, scratched: false, trend: "up" },
+      { number: 2, distance: 2140, scratched: false, trend: "down" },
+      { number: 3, distance: 2140, scratched: false, trend: null },
+      { number: 4, distance: 2140, scratched: true, trend: "up" },
+    ];
+    const { state } = built(game);
+    expect(state.cellTrends).toEqual({
+      [at(state, 0, 1)]: "up",
+      [at(state, 1, 1)]: "down",
+    });
+  });
+
   it("suggests a name", () => {
     expect(built(parsed(raw())).suggestedName).toBe("V86 9 dec Jägersro/Solvalla");
   });
@@ -209,7 +242,7 @@ describe("applyAtgUpdate", () => {
       cellEmojis: { [k(1, 0)]: ["🐝"] },
       columnTopPicks: { [state.columns[0].id]: { "🐝": state.rows[1].id } },
       cellElite: { [k(2, 1)]: true },
-      cellTrends: { [k(3, 1)]: "up" as const },
+      cellTrends: { [k(3, 1)]: "up" } as TableState["cellTrends"],
       cellDisabled: { ...state.cellDisabled, [k(0, 1)]: true },
     };
   }
@@ -258,6 +291,38 @@ describe("applyAtgUpdate", () => {
     ] as const)
       expect(state[k]).toEqual(before[k]);
     expect(state.columns.map((c) => c.name)).toEqual(before.columns.map((c) => c.name));
+  });
+
+  it("applies ATG's trends where the file has them", () => {
+    const before = marked(); // row 3 of race 2 trends up
+    before.cellTrends = {
+      ...before.cellTrends,
+      [at(before, 0, 0)]: "up",
+      [at(before, 1, 0)]: "down",
+      [at(before, 2, 0)]: "up",
+    };
+    const game = parsed(raw());
+    const race = game.races[0].starts;
+    race[0].trend = "down"; // flips
+    race[1].trend = null; // flat: cleared
+    race[4].trend = "up"; // new
+    // Race 1 start 3 and race 2 have no trend in the file: left alone.
+    const { state, summary } = update(before, game);
+    expect(state.cellTrends).toEqual({
+      [at(state, 0, 0)]: "down",
+      [at(state, 2, 0)]: "up",
+      [at(state, 4, 0)]: "up",
+      [at(state, 3, 1)]: "up",
+    });
+    expect(summary).toBe("ny trend i 1 lopp");
+  });
+
+  it("clears the trend of a newly scratched horse", () => {
+    const before = marked();
+    const game = parsed(raw());
+    game.races[1].starts[3].scratched = true;
+    const { state } = update(before, game);
+    expect(state.cellTrends).toEqual({});
   });
 
   it("applies ATG's distance and start method", () => {
