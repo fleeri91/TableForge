@@ -3,8 +3,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import fixture from "../lib/atg.fixture.json";
-import type { AtgGame, AtgResult } from "../lib/atg";
+import type { AtgGame, AtgPart, AtgResult } from "../lib/atg";
 import { AtgImportDialog } from "./AtgImportDialog";
+import { readAtgParts } from "../lib/atgParts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -145,6 +146,23 @@ describe("AtgImportDialog", () => {
     render({ onConfirm, open: false });
     await act(async () => finish(JSON.stringify(fixture)));
     expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("passes the chosen parts on, and remembers them", () => {
+    mount();
+    localStorage.clear();
+    const onConfirm = vi.fn<(game: AtgGame, parts: AtgPart[]) => void>();
+    const validate = vi.fn<(game: AtgGame, parts: AtgPart[]) => AtgResult<unknown>>(ok);
+    render({ onConfirm, validate });
+    paste(JSON.stringify(fixture));
+    expect(onConfirm).not.toHaveBeenCalled();
+    act(() => button("Trender").click());
+    expect(button("Trender").getAttribute("aria-pressed")).toBe("false");
+    act(() => button("Importera").click());
+    expect(onConfirm.mock.calls[0][1]).toEqual(["scratched", "handicaps", "races"]);
+    expect(validate.mock.calls.at(-1)![1]).toEqual(["scratched", "handicaps", "races"]);
+    expect(readAtgParts()).toEqual(["scratched", "handicaps", "races"]);
+    localStorage.clear();
   });
 
   it("starts empty when reopened", () => {

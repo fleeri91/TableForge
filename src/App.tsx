@@ -7,8 +7,9 @@ import { loadTable, matchesSaved } from './components/table/tableState';
 import { TABLE_TEMPLATES, type TableTemplate } from './config/templates';
 import { getGameTypeColor } from './config/gameTypes';
 import { decodeShare, encodeShare, readShareToken, shareUrl } from './lib/share';
-import { applyAtgUpdate, atgToTable, parseAtgText, type AtgGame } from './lib/atg';
+import { applyAtgUpdate, atgToTable, parseAtgText, type AtgGame, type AtgPart } from './lib/atg';
 import { AtgImportDialog } from './components/AtgImportDialog';
+import { readAtgParts } from './lib/atgParts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -271,8 +272,8 @@ export function App() {
         open={atgDialog !== null}
         onOpenChange={open => { if (!open) setAtgDialog(null); }}
         mode={atgDialog ?? 'import'}
-        validate={game => (atgDialog === 'update' ? checkAtgUpdate(game) : atgToTable(game))}
-        onConfirm={game => (atgDialog === 'update' ? updateFromAtgGame(game) : importAtgGame(game))}
+        validate={(game, parts) => (atgDialog === 'update' ? checkAtgUpdate(game, parts) : atgToTable(game, parts))}
+        onConfirm={(game, parts) => (atgDialog === 'update' ? updateFromAtgGame(game, parts) : importAtgGame(game, parts))}
       />
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
@@ -372,8 +373,8 @@ export function App() {
 
   // Opens a board built from an ATG game, as that game type's working copy
   // — as if the game type had been picked and set up by hand.
-  function importAtgGame(game: AtgGame) {
-    const built = atgToTable(game);
+  function importAtgGame(game: AtgGame, parts: AtgPart[]) {
+    const built = atgToTable(game, parts);
     if (!built.ok) {
       toast.error(built.error);
       return;
@@ -395,14 +396,15 @@ export function App() {
   }
 
   // What updating the open table from this game would give.
-  function checkAtgUpdate(game: AtgGame) {
-    return applyAtgUpdate(loadTable(snapshotRef.current, template), game, template.id);
+  function checkAtgUpdate(game: AtgGame, parts: AtgPart[]) {
+    return applyAtgUpdate(loadTable(snapshotRef.current, template), game, template.id, parts);
   }
 
-  // A file dropped on the startup screen imports straight away.
+  // A file dropped on the startup screen imports straight away, with the
+  // parts last chosen in the dialog.
   async function importAtgFile(file: File) {
     const read = parseAtgText(await file.text());
-    if (read.ok) importAtgGame(read.value);
+    if (read.ok) importAtgGame(read.value, readAtgParts());
     else toast.error(read.error);
   }
 
@@ -411,8 +413,8 @@ export function App() {
   // loading a save: the new editor reads it during render, before the old
   // one's unmount flush writes its stale copy, and its own debounced save
   // then puts the new table back.
-  function updateFromAtgGame(game: AtgGame) {
-    const updated = checkAtgUpdate(game);
+  function updateFromAtgGame(game: AtgGame, parts: AtgPart[]) {
+    const updated = checkAtgUpdate(game, parts);
     if (!updated.ok) {
       toast.error(updated.error);
       return;

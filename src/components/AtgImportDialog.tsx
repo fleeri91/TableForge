@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { FileJson } from "lucide-react";
 import {
+  ATG_PARTS,
   describeAtgGame,
   parseAtgText,
+  toAtgParts,
   type AtgGame,
+  type AtgPart,
   type AtgResult,
 } from "../lib/atg";
 import { Button } from "@/components/ui/button";
@@ -16,11 +19,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { readAtgParts, saveAtgParts } from "../lib/atgParts";
 import { Textarea } from "@/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 // Paste ATG's game JSON (or pick a file, which fills the same field) to
 // import a round or update the open table. A live line under the field
-// says what was pasted, or why it can't be used.
+// says what was pasted, or why it can't be used. Toggles choose which of
+// the file's data is applied; the choice is remembered.
 export function AtgImportDialog({
   open,
   onOpenChange,
@@ -32,10 +38,16 @@ export function AtgImportDialog({
   onOpenChange: (open: boolean) => void;
   mode: "import" | "update";
   // Extra check after parsing, e.g. "another round" for an update.
-  validate: (game: AtgGame) => AtgResult<unknown>;
-  onConfirm: (game: AtgGame) => void;
+  validate: (game: AtgGame, parts: AtgPart[]) => AtgResult<unknown>;
+  onConfirm: (game: AtgGame, parts: AtgPart[]) => void;
 }) {
   const [text, setText] = useState("");
+  const [parts, setParts] = useState(readAtgParts);
+  const chooseParts = (next: AtgPart[]) => {
+    const ordered = toAtgParts(next) ?? [];
+    setParts(ordered);
+    saveAtgParts(ordered);
+  };
   const fileInput = useRef<HTMLInputElement>(null);
 
   // Text is cleared, and the mode taken, when the dialog opens — not when it
@@ -55,7 +67,7 @@ export function AtgImportDialog({
   }, [open]);
 
   const parsed = text.trim() === "" ? null : parseAtgText(text);
-  const checked = parsed?.ok ? validate(parsed.value) : parsed;
+  const checked = parsed?.ok ? validate(parsed.value, parts) : parsed;
   const game = parsed?.ok && checked?.ok ? parsed.value : null;
 
   const close = (next: boolean) => onOpenChange(next);
@@ -66,8 +78,8 @@ export function AtgImportDialog({
     const fileText = await file.text();
     if (!openRef.current) return;
     const read = parseAtgText(fileText);
-    if (read.ok && validate(read.value).ok) {
-      onConfirm(read.value);
+    if (read.ok && validate(read.value, parts).ok) {
+      onConfirm(read.value, parts);
       close(false);
     } else {
       setText(fileText);
@@ -110,6 +122,32 @@ export function AtgImportDialog({
           {game ? `✓ ${describeAtgGame(game)}` : checked && !checked.ok ? checked.error : null}
         </p>
 
+        <div className="space-y-1.5">
+          <p id="atg-parts-label" className="text-sm font-medium">
+            Ta med
+          </p>
+          <ToggleGroup
+            multiple
+            aria-labelledby="atg-parts-label"
+            variant="outline"
+            size="sm"
+            spacing={1.5}
+            className="flex-wrap"
+            value={parts}
+            onValueChange={(next) => chooseParts(next as AtgPart[])}
+          >
+            {ATG_PARTS.map((p) => (
+              <ToggleGroupItem
+                key={p.value}
+                value={p.value}
+                className="aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:border-primary"
+              >
+                {p.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </div>
+
         <input
           ref={fileInput}
           type="file"
@@ -134,7 +172,7 @@ export function AtgImportDialog({
               disabled={!game}
               onClick={() => {
                 if (!game) return;
-                onConfirm(game);
+                onConfirm(game, parts);
                 close(false);
               }}
             >

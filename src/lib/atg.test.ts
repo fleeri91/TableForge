@@ -5,6 +5,7 @@ import { loadTable, type TableState } from "../components/table/tableState";
 import { TABLE_TEMPLATES } from "../config/templates";
 import {
   applyAtgUpdate,
+  toAtgParts,
   atgToTable,
   describeAtgGame,
   distanceClass,
@@ -230,6 +231,31 @@ describe("atgToTable", () => {
   });
 });
 
+describe("atgToTable with chosen parts", () => {
+  it("leaves out what isn't chosen, but keeps the starters", () => {
+    const json = raw();
+    json.races[0].starts[1].scratched = true;
+    const game = parsed(json);
+    game.races[1].starts[0].trend = "up";
+    const result = atgToTable(game, ["trends"]);
+    if (!result.ok) throw new Error(result.error);
+    const { state } = result.value;
+    expect(state.cellDisabled).toEqual({});
+    expect(state.cellHandicaps).toEqual({});
+    expect(state.cellTrends).toEqual({ [at(state, 0, 1)]: "up" });
+    expect(state.columns[0]).toMatchObject({ distance: "M", startMethod: "A" });
+    expect(state.columns[0].starters).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(state.rows).toHaveLength(12);
+  });
+});
+
+describe("toAtgParts", () => {
+  it("keeps known parts in order", () => {
+    expect(toAtgParts(["races", "x", "scratched"])).toEqual(["scratched", "races"]);
+    expect(toAtgParts("scratched")).toBeNull();
+  });
+});
+
 describe("applyAtgUpdate", () => {
   // An imported V86 table the user has marked up, including a horse they
   // scratched themselves (row 1 of race 2).
@@ -252,6 +278,31 @@ describe("applyAtgUpdate", () => {
     if (!result.ok) throw new Error(result.error);
     return result.value;
   };
+
+  it("leaves the parts not chosen as the table has them", () => {
+    const before = marked();
+    const json = raw();
+    json.races[2].starts[6].scratched = true;
+    json.races[0].startMethod = "auto";
+    json.races[0].starts[3].distance = 2140; // the handicap step moves
+    const game = parsed(json);
+    game.races[1].starts[3].trend = "down";
+    const result = applyAtgUpdate(before, game, "v86", []);
+    if (!result.ok) throw new Error(result.error);
+    const { state, summary } = result.value;
+    expect(summary).toBe("Inga ändringar");
+    expect(state.cellDisabled).toEqual(before.cellDisabled);
+    expect(state.cellHandicaps).toEqual(before.cellHandicaps);
+    expect(state.cellTrends).toEqual(before.cellTrends);
+    expect(state.columns.map(({ distance, startMethod }) => ({ distance, startMethod }))).toEqual(
+      before.columns.map(({ distance, startMethod }) => ({ distance, startMethod })),
+    );
+
+    const some = applyAtgUpdate(before, game, "v86", ["scratched"]);
+    if (!some.ok) throw new Error(some.error);
+    expect(some.value.state.cellDisabled[at(state, 6, 2)]).toBe(true);
+    expect(some.value.state.columns[0].startMethod).toBe("V");
+  });
 
   it("refuses another round", () => {
     const game = parsed({ ...raw(), id: "V86_2026-12-16_5_1" });

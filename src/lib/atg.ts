@@ -135,6 +135,27 @@ export function parseAtgText(text: string): AtgResult<AtgGame> {
   }
 }
 
+// ── Choosing what to import ─────────────────────────────────────────────────
+
+// The kinds of data a file can bring in. The start numbers, and so the
+// rows, always come along: they say which cells have a horse.
+export type AtgPart = "scratched" | "handicaps" | "trends" | "races";
+
+export const ATG_PARTS: { value: AtgPart; label: string }[] = [
+  { value: "scratched", label: "Strukna" },
+  { value: "handicaps", label: "Tillägg" },
+  { value: "trends", label: "Trender" },
+  { value: "races", label: "Distans & startsätt" },
+];
+
+export const ALL_ATG_PARTS: AtgPart[] = ATG_PARTS.map((p) => p.value);
+
+/** Keeps the known parts of a stored list, in their usual order. */
+export function toAtgParts(raw: unknown): AtgPart[] | null {
+  if (!Array.isArray(raw)) return null;
+  return ALL_ATG_PARTS.filter((p) => raw.includes(p));
+}
+
 // ── Building a table ────────────────────────────────────────────────────────
 
 /** Distance class by nearest class, so odd distances (1609, 2100) still fit. */
@@ -210,6 +231,7 @@ export function describeAtgGame(game: AtgGame): string {
 
 export function atgToTable(
   game: AtgGame,
+  parts: readonly AtgPart[] = ALL_ATG_PARTS,
 ): AtgResult<{ template: TableTemplate; state: TableState; suggestedName: string }> {
   const found = templateFor(game);
   if (!found.ok) return found;
@@ -220,8 +242,9 @@ export function atgToTable(
     id: uid(),
     name: `${template.columnPrefix}:${i + 1}`,
     width: COL_W,
-    distance: distanceClass(race.distance),
-    startMethod: race.startMethod,
+    // Left out, a race starts as one set up by hand would.
+    distance: parts.includes("races") ? distanceClass(race.distance) : "M",
+    startMethod: parts.includes("races") ? race.startMethod : "A",
     starters: race.starts.map((s) => s.number),
   }));
 
@@ -233,10 +256,10 @@ export function atgToTable(
     rows.forEach((row, ri) => {
       const key = cellKey(row.id, columns[ci].id);
       const handicap = handicaps.get(ri + 1);
-      if (handicap) cellHandicaps[key] = handicap;
-      if (struken.has(ri + 1)) cellDisabled[key] = true;
+      if (handicap && parts.includes("handicaps")) cellHandicaps[key] = handicap;
+      if (struken.has(ri + 1) && parts.includes("scratched")) cellDisabled[key] = true;
       const trend = trends.get(ri + 1);
-      if (trend) cellTrends[key] = trend;
+      if (trend && parts.includes("trends")) cellTrends[key] = trend;
     });
   });
 
@@ -271,10 +294,12 @@ const count = (n: number, text: string) => (n > 0 ? [`${n} ${text}`] : []);
 // file has one for (a flat trend clears the cell's). Scratched starts are
 // only added — a horse the user marked "Struken" themselves stays marked.
 // The user's other marks, the rows and the column names are never touched.
+// Parts left out of `parts` stay as the table has them.
 export function applyAtgUpdate(
   state: TableState,
   game: AtgGame,
   templateId: string,
+  parts: readonly AtgPart[] = ALL_ATG_PARTS,
 ): AtgResult<{ state: TableState; summary: string }> {
   if (state.atgGameId !== undefined && state.atgGameId !== game.id)
     return fail("Filen gäller en annan omgång.");
@@ -298,7 +323,9 @@ export function applyAtgUpdate(
     ...Array.from({ length: Math.max(0, size - state.rows.length) }, () => makeRow()),
   ];
 
-  const cellHandicaps: TableState["cellHandicaps"] = {};
+  const cellHandicaps: TableState["cellHandicaps"] = parts.includes("handicaps")
+    ? {}
+    : state.cellHandicaps;
   const cellDisabled = { ...state.cellDisabled };
   const cellTrends = { ...state.cellTrends };
   const newlyStruken: string[] = [];
@@ -308,18 +335,23 @@ export function applyAtgUpdate(
   let newHandicaps = 0;
   let newTrends = 0;
 
+  // A part left out goes over nothing, so the table keeps its own.
+  const only = <T>(part: AtgPart, items: T[]) => (parts.includes(part) ? items : []);
+
   const columns = state.columns.map((col, ci) => {
     const race = game.races[ci];
-    const distance = distanceClass(race.distance);
+    const withRace = parts.includes("races");
+    const distance = withRace ? distanceClass(race.distance) : col.distance;
+    const startMethod = withRace ? race.startMethod : col.startMethod;
     if (distance !== col.distance) newDistance++;
-    if (race.startMethod !== col.startMethod) {
-      if (race.startMethod === "V") toVolt++;
+    if (startMethod !== col.startMethod) {
+      if (startMethod === "V") toVolt++;
       else toAuto++;
     }
 
     const { handicaps } = raceFacts(race);
     let handicapsChanged = false;
-    rows.forEach((row, ri) => {
+    only("handicaps", rows).forEach((row, ri) => {
       const key = cellKey(row.id, col.id);
       const handicap = handicaps.get(ri + 1);
       if (handicap) cellHandicaps[key] = handicap;
@@ -330,7 +362,7 @@ export function applyAtgUpdate(
     if (handicapsChanged) newHandicaps++;
 
     let trendsChanged = false;
-    for (const start of race.starts) {
+    for (const start of only("trends", race.starts)) {
       const row = rows[start.number - 1];
       if (!row) continue;
       const key = cellKey(row.id, col.id);
@@ -344,7 +376,7 @@ export function applyAtgUpdate(
     }
     if (trendsChanged) newTrends++;
 
-    for (const start of race.starts) {
+    for (const start of only("scratched", race.starts)) {
       const row = rows[start.number - 1];
       if (!start.scratched || !row) continue;
       const key = cellKey(row.id, col.id);
@@ -357,12 +389,12 @@ export function applyAtgUpdate(
     return {
       ...rest,
       distance,
-      startMethod: race.startMethod,
+      startMethod,
       starters: race.starts.map((s) => s.number),
     };
   });
 
-  const parts = [
+  const changes = [
     ...(newlyStruken.length > 0
       ? [`${newlyStruken.length} nya strukna (${newlyStruken.join(", ")})`]
       : []),
@@ -376,7 +408,7 @@ export function applyAtgUpdate(
   return {
     ok: true,
     value: {
-      summary: parts.length > 0 ? parts.join(" · ") : "Inga ändringar",
+      summary: changes.length > 0 ? changes.join(" · ") : "Inga ändringar",
       state: {
         columns,
         rows,
